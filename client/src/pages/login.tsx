@@ -183,7 +183,7 @@ export default function LoginPage() {
                       placeholder="you@example.com"
                       {...loginForm.register("email")}
                       className="mt-2"
-                      data-testid="input-signin-email"
+                      data-testid="input-email"
                     />
                     {loginForm.formState.errors.email && (
                       <p className="text-sm text-destructive mt-1">
@@ -201,7 +201,7 @@ export default function LoginPage() {
                         placeholder="••••••••"
                         {...loginForm.register("password")}
                         className="pr-12"
-                        data-testid="input-signin-password"
+                        data-testid="input-password"
                       />
                       <Button
                         type="button"
@@ -229,7 +229,8 @@ export default function LoginPage() {
                     <div className="flex items-center space-x-2">
                       <Checkbox
                         id="remember-me"
-                        {...loginForm.register("rememberMe")}
+                        checked={loginForm.watch("rememberMe")}
+                        onCheckedChange={(checked) => loginForm.setValue("rememberMe", checked === true)}
                         data-testid="checkbox-remember-me"
                       />
                       <Label htmlFor="remember-me" className="text-sm text-muted-foreground cursor-pointer">
@@ -245,7 +246,7 @@ export default function LoginPage() {
                     type="submit"
                     disabled={isLoading}
                     className="w-full"
-                    data-testid="button-signin"
+                    data-testid="button-login"
                   >
                     {isLoading ? (
                       <>
@@ -315,7 +316,7 @@ export default function LoginPage() {
                       placeholder="John Doe"
                       {...signupForm.register("name")}
                       className="mt-2"
-                      data-testid="input-signup-name"
+                      data-testid="input-name"
                     />
                     {signupForm.formState.errors.name && (
                       <p className="text-sm text-destructive mt-1">
@@ -332,7 +333,7 @@ export default function LoginPage() {
                       placeholder="you@example.com"
                       {...signupForm.register("email")}
                       className="mt-2"
-                      data-testid="input-signup-email"
+                      data-testid="input-email"
                     />
                     {signupForm.formState.errors.email && (
                       <p className="text-sm text-destructive mt-1">
@@ -349,7 +350,7 @@ export default function LoginPage() {
                       placeholder="Acme Inc."
                       {...signupForm.register("company")}
                       className="mt-2"
-                      data-testid="input-signup-company"
+                      data-testid="input-company"
                     />
                   </div>
 
@@ -361,7 +362,7 @@ export default function LoginPage() {
                       placeholder="••••••••"
                       {...signupForm.register("password")}
                       className="mt-2"
-                      data-testid="input-signup-password"
+                      data-testid="input-password"
                     />
                     <p className="mt-1 text-xs text-muted-foreground">
                       At least 8 characters with numbers and symbols
@@ -393,7 +394,8 @@ export default function LoginPage() {
                   <div className="flex items-start space-x-2">
                     <Checkbox
                       id="accept-terms"
-                      {...signupForm.register("acceptTerms")}
+                      checked={signupForm.watch("acceptTerms")}
+                      onCheckedChange={(checked) => signupForm.setValue("acceptTerms", checked === true)}
                       className="mt-0.5"
                       data-testid="checkbox-accept-terms"
                     />

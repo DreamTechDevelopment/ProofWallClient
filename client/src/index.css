@@ -142,23 +142,22 @@
   }
 
   .badge.success {
-    @apply bg-chart-3/10 text-chart-3;
+    background-color: hsl(var(--chart-3) / 0.1);
+    color: hsl(var(--chart-3));
   }
 
   .badge.warning {
-    @apply bg-chart-4/10 text-chart-4;
+    background-color: hsl(var(--chart-4) / 0.1);
+    color: hsl(var(--chart-4));
   }
 
   .badge.error {
-    @apply bg-destructive/10 text-destructive;
+    background-color: hsl(var(--destructive) / 0.1);
+    color: hsl(var(--destructive));
   }
 
   .table-row:hover {
     @apply bg-muted/50;
-  }
-
-  .transition-all {
-    @apply transition-all duration-200 ease-in-out;
   }
 
   /* Custom gradient backgrounds */
