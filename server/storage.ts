@@ -179,9 +179,11 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateWall(id: string, updates: Partial<InsertWall>): Promise<Wall> {
+    // Prevent userId reassignment for security
+    const {userId, ...safeUpdates} = updates;
     const [wall] = await db
       .update(walls)
-      .set({ ...updates, updatedAt: new Date() })
+      .set({ ...safeUpdates, updatedAt: new Date() })
       .where(eq(walls.id, id))
       .returning();
     return wall;
@@ -223,9 +225,11 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updatePost(id: string, updates: Partial<InsertPost>): Promise<Post> {
+    // Prevent userId reassignment for security
+    const {userId, ...safeUpdates} = updates;
     const [post] = await db
       .update(posts)
-      .set({ ...updates, updatedAt: new Date() })
+      .set({ ...safeUpdates, updatedAt: new Date() })
       .where(eq(posts.id, id))
       .returning();
     return post;
