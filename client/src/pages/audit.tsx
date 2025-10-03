@@ -42,8 +42,15 @@ export default function AuditPage() {
   }, [isAuthenticated, user, navigate]);
 
   // Fetch audit logs
+  const queryParams = new URLSearchParams({
+    dateRange: filters.dateRange,
+    status: filters.status,
+    endpoint: filters.endpoint,
+    search: filters.search,
+  }).toString();
+  
   const { data: logsData, isLoading } = useQuery<{ logs: AuditLogExpanded[] }>({
-    queryKey: ["/api/admin/audit-logs", filters],
+    queryKey: [`/api/admin/audit-logs?${queryParams}`],
     enabled: isAuthenticated && user?.isAdmin,
   });
 
