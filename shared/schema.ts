@@ -144,6 +144,88 @@ export const attributedOrders = pgTable("attributed_orders", {
   };
 });
 
+// Pending posts for moderation queue
+export const pendingPosts = pgTable("pending_posts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  source: text("source").notNull(), // tiktok, instagram, x, youtube, url, csv
+  sourceUrl: text("source_url"),
+  imageUrl: text("image_url"),
+  content: text("content"),
+  author: text("author"),
+  productTag: text("product_tag"),
+  status: text("status").notNull().default("pending"), // pending, approved, rejected
+  autoPullRuleId: varchar("auto_pull_rule_id"), // null if manually added
+  rawData: jsonb("raw_data"), // Store original API response
+  createdAt: timestamp("created_at").defaultNow(),
+  reviewedAt: timestamp("reviewed_at"),
+}, (table) => {
+  return {
+    userIdIdx: index("idx_pending_posts_user_id").on(table.userId),
+    statusIdx: index("idx_pending_posts_status").on(table.status),
+    autoPullRuleIdIdx: index("idx_pending_posts_auto_pull_rule_id").on(table.autoPullRuleId),
+  };
+});
+
+// Outbound click tracking - track clicks from post cards to original sources
+export const outboundClicks = pgTable("outbound_clicks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  wallId: varchar("wall_id").references(() => walls.id, { onDelete: "cascade" }).notNull(),
+  postId: varchar("post_id").references(() => posts.id, { onDelete: "cascade" }),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => {
+  return {
+    wallIdIdx: index("idx_outbound_clicks_wall_id").on(table.wallId),
+    postIdIdx: index("idx_outbound_clicks_post_id").on(table.postId),
+    createdAtIdx: index("idx_outbound_clicks_created_at").on(table.createdAt),
+  };
+});
+
+// Wall customization settings (Creator+ plans)
+export const wallCustomization = pgTable("wall_customization", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  wallId: varchar("wall_id").references(() => walls.id, { onDelete: "cascade" }).notNull().unique(),
+  primaryColor: text("primary_color").default("#3b82f6"), // Hex color
+  secondaryColor: text("secondary_color").default("#8b5cf6"),
+  backgroundColor: text("background_color").default("#ffffff"),
+  textColor: text("text_color").default("#000000"),
+  fontFamily: text("font_family").default("Inter"),
+  imageShape: text("image_shape").default("rounded"), // rounded, square, circle
+  cardStyle: text("card_style").default("elevated"), // elevated, flat, bordered
+  removeBranding: boolean("remove_branding").default(false), // Pro only
+  customCss: text("custom_css"), // Pro only - custom CSS overrides
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (table) => {
+  return {
+    wallIdIdx: uniqueIndex("idx_wall_customization_wall_id").on(table.wallId),
+  };
+});
+
+// Auto-pull rules for scheduled content fetching (Pro plan)
+export const autoPullRules = pgTable("auto_pull_rules", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  name: text("name").notNull(), // User-friendly name
+  source: text("source").notNull(), // tiktok, instagram, x, youtube
+  sourceType: text("source_type").notNull(), // handle, hashtag, url
+  sourceValue: text("source_value").notNull(), // @username, #hashtag, or URL
+  frequency: text("frequency").notNull().default("daily"), // hourly, daily, weekly
+  isActive: boolean("is_active").default(true).notNull(),
+  lastRunAt: timestamp("last_run_at"),
+  nextRunAt: timestamp("next_run_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (table) => {
+  return {
+    userIdIdx: index("idx_auto_pull_rules_user_id").on(table.userId),
+    isActiveIdx: index("idx_auto_pull_rules_is_active").on(table.isActive),
+    nextRunAtIdx: index("idx_auto_pull_rules_next_run_at").on(table.nextRunAt),
+  };
+});
+
 // Relations
 export const usersRelations = relations(users, ({ many }) => ({
   sessions: many(sessions),
@@ -248,6 +330,29 @@ export const insertAttributedOrderSchema = createInsertSchema(attributedOrders).
   createdAt: true,
 });
 
+export const insertPendingPostSchema = createInsertSchema(pendingPosts).omit({
+  id: true,
+  createdAt: true,
+  reviewedAt: true,
+});
+
+export const insertOutboundClickSchema = createInsertSchema(outboundClicks).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertWallCustomizationSchema = createInsertSchema(wallCustomization).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const insertAutoPullRuleSchema = createInsertSchema(autoPullRules).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
 // Attribution API schemas
 export const attributionClickRequestSchema = z.object({
   wallSlug: z.string().min(1),
@@ -287,3 +392,11 @@ export type AttributionConversionRequest = z.infer<typeof attributionConversionR
 export type LoginRequest = z.infer<typeof loginSchema>;
 export type SignupRequest = z.infer<typeof signupSchema>;
 export type MagicLinkRequest = z.infer<typeof magicLinkSchema>;
+export type PendingPost = typeof pendingPosts.$inferSelect;
+export type InsertPendingPost = z.infer<typeof insertPendingPostSchema>;
+export type OutboundClick = typeof outboundClicks.$inferSelect;
+export type InsertOutboundClick = z.infer<typeof insertOutboundClickSchema>;
+export type WallCustomization = typeof wallCustomization.$inferSelect;
+export type InsertWallCustomization = z.infer<typeof insertWallCustomizationSchema>;
+export type AutoPullRule = typeof autoPullRules.$inferSelect;
+export type InsertAutoPullRule = z.infer<typeof insertAutoPullRuleSchema>;
