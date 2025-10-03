@@ -41,6 +41,25 @@ Preferred communication style: Simple, everyday language.
 - Dashboard features CTA configuration, a conversion tracking snippet generator, and a metrics panel (clicks, conversions, revenue, conversion rate) with plan-gated access.
 - Embed pages integrate CTA buttons with automatic UTM parameters.
 
+#### Moderation Queue & Content Import
+- `pendingPosts` table stores posts awaiting approval with status tracking (pending/approved/rejected).
+- Moderation UI provides tabbed interface for reviewing content with individual and bulk approve/reject actions.
+- CSV import functionality parses uploaded files with PapaParse, validates rows with Zod, and creates pending posts for moderation.
+- Outbound click tracking (`outboundClicks` table) monitors post engagement with validated post-wall associations.
+
+#### Wall Customization (Creator+ Feature)
+- `wallCustomization` table stores per-wall branding settings.
+- Creator+ users can customize colors (primary, secondary, background, text), fonts, and image shapes (rounded, square, circle).
+- Pro users can remove "Powered by ProofWall" branding and apply custom CSS.
+- Embed pages dynamically apply customization settings fetched via public API endpoint.
+- Plan-based feature gating enforced at API level.
+
+#### Social Media Platform Integrations
+- **YouTube**: Native Replit connector available (`connector:ccfg_youtube_11A9C5A8B843451A9459CB5545`) for video/playlist management.
+- **TikTok**: No native integration available. Would require manual API implementation using TikTok Business API.
+- **Instagram**: No native integration available. Would require Meta Graph API implementation with app review process.
+- **X/Twitter**: Supported via Replit Auth for user login, but no standalone API connector for content fetching.
+
 ## External Dependencies
 
 ### Third-Party Services
