@@ -23,6 +23,7 @@ interface WallPost {
 
 interface WallWithPosts extends Wall {
   posts: WallPost[];
+  ownerPlan: string;
 }
 
 export default function EmbedPage() {
@@ -108,7 +109,7 @@ export default function EmbedPage() {
       const url = new URL(wall.ctaUrl);
       url.searchParams.set("utm_source", "proofwall");
       url.searchParams.set("utm_medium", "social-proof");
-      url.searchParams.set("utm_campaign", slug);
+      url.searchParams.set("utm_campaign", slug || "unknown");
       
       // Redirect to merchant site (with security features)
       window.open(url.toString(), "_blank", "noopener,noreferrer");
@@ -276,18 +277,21 @@ export default function EmbedPage() {
           </div>
         )}
 
-        {/* Footer */}
-        <div className="text-center mt-16 pb-8">
-          <p className={`text-sm ${isDark ? "text-slate-500" : "text-slate-400"}`}>
-            Powered by{" "}
-            <a 
-              href="/" 
-              className={`font-semibold ${isDark ? "text-electric-blue hover:text-electric-blue/80" : "text-blue-600 hover:text-blue-700"}`}
-            >
-              ProofWall
-            </a>
-          </p>
-        </div>
+        {/* Footer - Only show "Powered by ProofWall" for free plan */}
+        {wall.ownerPlan === "free" && (
+          <div className="text-center mt-16 pb-8">
+            <p className={`text-sm ${isDark ? "text-slate-500" : "text-slate-400"}`} data-testid="text-powered-by">
+              Powered by{" "}
+              <a 
+                href="/" 
+                className={`font-semibold ${isDark ? "text-electric-blue hover:text-electric-blue/80" : "text-blue-600 hover:text-blue-700"}`}
+                data-testid="link-proofwall"
+              >
+                ProofWall
+              </a>
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

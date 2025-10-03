@@ -105,7 +105,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Auth routes
   app.post("/api/auth/signup", async (req, res) => {
     try {
-      const { email, password, name, company } = signupSchema.parse(req.body);
+      const { email, password, name } = signupSchema.parse(req.body);
       
       // Check if user already exists
       const existingUser = await storage.getUserByEmail(email);
@@ -305,12 +305,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Wall not found" });
       }
 
+      // Get wall owner to include plan information
+      const owner = await storage.getUserById(wall.userId);
+      if (!owner) {
+        return res.status(404).json({ message: "Wall owner not found" });
+      }
+
       // Get wall posts
       const wallPosts = await storage.getWallPosts(wall.id);
       
       res.json({ 
         ...wall,
-        posts: wallPosts 
+        posts: wallPosts,
+        ownerPlan: owner.plan // Include plan for free tier branding
       });
     } catch (error) {
       console.error("Get embed wall error:", error);

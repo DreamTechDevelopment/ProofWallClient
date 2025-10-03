@@ -12,6 +12,9 @@ export const users = pgTable("users", {
   plan: text("plan").default("free").notNull(), // free, creator, pro
   stripeCustomerId: text("stripe_customer_id"),
   currentPeriodEnd: timestamp("current_period_end"),
+  company: text("company"),
+  walletAddress: text("wallet_address"),
+  isAdmin: boolean("is_admin").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
