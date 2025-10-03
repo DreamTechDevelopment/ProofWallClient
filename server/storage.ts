@@ -19,7 +19,7 @@ import {
   type InsertWallPost
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, desc, and, gte, count } from "drizzle-orm";
+import { eq, desc, and, gte, count, sql } from "drizzle-orm";
 
 // ProofWall storage interface
 export interface IStorage {
@@ -48,6 +48,8 @@ export interface IStorage {
   updateWall(id: string, updates: Partial<InsertWall>): Promise<Wall>;
   deleteWall(id: string): Promise<void>;
   getWallCount(userId: string): Promise<number>;
+  incrementHeat(wallId: string): Promise<Wall>;
+  incrementView(wallId: string): Promise<Wall>;
 
   // Post methods
   getPost(id: string): Promise<Post | undefined>;
@@ -199,6 +201,30 @@ export class DatabaseStorage implements IStorage {
       .from(walls)
       .where(eq(walls.userId, userId));
     return result?.count || 0;
+  }
+
+  async incrementHeat(wallId: string): Promise<Wall> {
+    const [wall] = await db
+      .update(walls)
+      .set({ 
+        heatCount: sql`${walls.heatCount} + 1`,
+        updatedAt: new Date() 
+      })
+      .where(eq(walls.id, wallId))
+      .returning();
+    return wall;
+  }
+
+  async incrementView(wallId: string): Promise<Wall> {
+    const [wall] = await db
+      .update(walls)
+      .set({ 
+        viewCount: sql`${walls.viewCount} + 1`,
+        updatedAt: new Date() 
+      })
+      .where(eq(walls.id, wallId))
+      .returning();
+    return wall;
   }
 
   // Post methods

@@ -362,6 +362,48 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Engagement API Routes (Public - no auth required)
+  app.post("/api/walls/slug/:slug/fire", async (req, res) => {
+    try {
+      const wall = await storage.getWallBySlug(req.params.slug);
+      if (!wall || !wall.isPublished) {
+        return res.status(404).json({ message: "Wall not found" });
+      }
+
+      // Increment heat count
+      const updatedWall = await storage.incrementHeat(wall.id);
+      
+      res.json({ 
+        success: true, 
+        heatCount: updatedWall.heatCount,
+        message: "🔥 Added! Thanks!"
+      });
+    } catch (error) {
+      console.error("Add fire error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  app.post("/api/walls/slug/:slug/view", async (req, res) => {
+    try {
+      const wall = await storage.getWallBySlug(req.params.slug);
+      if (!wall || !wall.isPublished) {
+        return res.status(404).json({ message: "Wall not found" });
+      }
+
+      // Increment view count
+      const updatedWall = await storage.incrementView(wall.id);
+      
+      res.json({ 
+        success: true, 
+        viewCount: updatedWall.viewCount
+      });
+    } catch (error) {
+      console.error("Track view error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
   // Post API Routes
   app.get("/api/posts", authenticateToken, async (req, res) => {
     try {

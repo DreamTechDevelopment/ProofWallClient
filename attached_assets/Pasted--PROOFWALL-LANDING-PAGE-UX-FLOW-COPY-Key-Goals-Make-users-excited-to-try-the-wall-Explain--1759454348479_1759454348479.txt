@@ -1,0 +1,97 @@
+🔥 PROOFWALL LANDING PAGE (UX FLOW + COPY)
+💡 Key Goals:
+Make users excited to try the wall
+Explain how it works visually
+Highlight social proof / viral potential
+Push visitors to sign up (with free plan first)
+Showcase upgrade value ($9 = full control of wall design)
+🖼️ SECTION-BY-SECTION LAYOUT
+🔲 Section 1: Hero (Above the Fold)
+Headline (Big + Bold):
+"Show Off the Hype. Build Trust Instantly."
+Subheadline:
+Turn your customers, fans, and community into a live wall of social proof.
+Embed it on Shopify, Webflow, or anywhere — no code needed.
+CTA Buttons:
+🔵 Create Your Free Wall
+⚪ See Live Demo
+<small>No credit card required</small>
+🔲 Section 2: Live Wall Demo (Interactive Preview)
+Live embedded wall (dummy data or rotating avatars)
+Simulated social posts: tweets, IG, TikToks, custom messages
+Auto-scroll or “click to expand” behavior
+Caption:
+“This is what your visitors will see — and they'll want to join in.”
+🔲 Section 3: How It Works
+Step	Description
+🛠️ 1	Create your wall in 30 seconds — no dev needed
+➕ 2	Add posts manually or via social links
+🔗 3	Copy and paste your embed into Shopify, Webflow, or any site
+💥 4	Watch your ProofWall grow as people interact
+🔲 Section 4: Why It Works
+Headline:
+Why ProofWall Converts
+✅ Turns FOMO into action
+✅ Increases trust + credibility
+✅ Makes your product feel alive
+✅ Works with ANY site, any niche
+🔲 Section 5: Use Cases (With icons)
+🛒 Shopify stores (“Look who bought recently…”)
+🧠 Creators (“Recent signups & community shoutouts”)
+🔗 Webflow portfolios (“Who’s using my template”)
+💻 SaaS / waitlists (“Verified early access users”)
+🧙 NFT/crypto projects (“Live wallet + community proof”)
+🔲 Section 6: Pricing Plans (Freemium CTA)
+Plan	Price	Features
+Free	$0/mo	1 wall, up to 5 posts, default layout, ProofWall branding
+Creator	$9/mo	Unlimited walls, 100 posts per wall, wall customization unlocked, branding removed
+Pro	$29/mo	Everything in Creator + analytics, custom domain, auto social import
+CTA:
+🔵 Start for Free
+⚪ Upgrade Anytime
+🔲 Section 7: Testimonials / User Walls
+Grid of mini-walls with user avatars or brand names:
+“My conversion rate went up 17% the day we added ProofWall.” – Mike, creator of X template
+“We launched our NFT mint with ProofWall and it went viral.” – @Metaduck
+🔲 Section 8: FAQs
+Can I use it on any website? → Yes. It works on Shopify, Webflow, or any HTML site.
+What happens on the free plan? → You get 1 wall with 5 posts and default branding.
+What’s customizable? → With Creator plan, you can change layout, colors, image styles, and more.
+🔲 Section 9: Final CTA
+Big centered message:
+"Ready to Show Off Your Community?"
+Create your wall in 30 seconds. Embed it anywhere.
+🔵 Get Started Free
+⚪ See Demo
+🔐 PLAN LOGIC FOR CUSTOMIZATION
+🟢 Free Plan
+Can create 1 wall
+Up to 5 posts
+No customization allowed
+Layout = default grid
+ProofWall branding stays on embed
+🟡 Creator Plan ($9/month)
+Unlimited walls
+Up to 100 posts per wall
+🔓 Customization unlocked:
+Change background color / theme
+Choose layout: grid, carousel, floating ticker
+Adjust image shape: square, circle, portrait
+Add or remove ProofWall branding
+🔵 Pro Plan ($29/month)
+All Creator features +
+Custom domain (e.g., wall.yoursite.com)
+Analytics (views, clicks, CTR)
+Import social media by tag (@yourbrand or #yourproduct)
+Team access (optional later)
+✅ USER FLOW (End-to-End)
+User hits homepage → sees fun hero + demo wall
+Clicks Create Your Wall → signs up (magic link or email)
+Dashboard auto-creates 1 free wall
+User adds posts (name, image, message, etc.)
+User sees live preview of wall
+Customization tab is locked for Free users
+Click "Customize Wall" → opens Upgrade modal (to $9/month)
+User upgrades → instantly unlocks layout, style, embed settings
+User copies embed script
+Wall live on their site 🎉

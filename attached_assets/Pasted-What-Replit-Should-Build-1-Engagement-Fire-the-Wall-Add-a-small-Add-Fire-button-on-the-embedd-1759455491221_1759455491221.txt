@@ -1,0 +1,45 @@
+What Replit Should Build
+1) Engagement: 🔥 Fire the Wall
+Add a small “Add Fire” button on the embedded wall.
+A visitor can add fire once per device per day (light dedupe).
+Increment a Heat counter for the wall.
+Smooth, lightweight animation/feedback on click.
+2) Visibility: 👀 View Tracking
+When the wall first becomes visible on a page (on scroll), count a View.
+Count once per session/device (light dedupe).
+Invisible to visitors; no interaction required.
+3) Plan Gating & Display Rules
+Free: Collect Heat + Views silently. Do not show numbers anywhere; in dashboard, display an upgrade prompt.
+Creator ($9): Show Heat + Views in dashboard (private). Do not show counters on the public embed.
+Pro ($29): Show Heat + Views in dashboard and allow public counters on the embed (toggle on/off).
+4) Dashboard Updates
+Add a Stats panel on each wall:
+Heat (🔥) total
+Views (👀) total
+Simple copy explaining what they mean
+Free plan: replace stats with a friendly lock state + “Upgrade to see your stats” CTA.
+Pro plan: add a toggle “Show counters on embed”.
+5) Embed UX
+Keep current embed flow (script tag with ?wall=slug).
+Add:
+A visible “🔥 Add Fire” button.
+Optional stat line (Pro only) under the wall: 🔥 {heat} • 👀 {views}.
+Maintain existing styling; ensure new UI looks clean in dark/light themes.
+6) Anti-Abuse (Lightweight)
+Basic device/session dedupe (cookie or similar).
+One Fire per wall per device per 24h.
+One View per wall per session (or reasonable time window).
+Prioritize smooth UX over perfect accuracy.
+7) Copy (use as-is)
+Button: “🔥 Add Fire”
+Tooltip: “Show some love—add fire to this wall.”
+Success: “🔥 Added! Thanks!”
+Stats label (Pro embed): 🔥 {heat} • 👀 {views}
+Free dashboard lock: “We’re tracking your wall’s Heat & Views. Upgrade to see your stats.”
+Pro toggle label: “Show counters on embed”
+Success Criteria
+Visitors can add 🔥 once; counter increases reliably.
+Views are counted when the wall becomes visible on page scroll.
+Dashboard shows correct totals per plan rules.
+Pro users can publicly display both metrics on their embeds.
+No noticeable performance impact on the embed.

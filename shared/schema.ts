@@ -44,6 +44,9 @@ export const walls = pgTable("walls", {
   theme: text("theme").default("light").notNull(), // light, dark, custom
   layout: text("layout").default("grid").notNull(), // grid, masonry, list
   isPublished: boolean("is_published").default(true).notNull(),
+  heatCount: integer("heat_count").default(0).notNull(), // Fire count
+  viewCount: integer("view_count").default(0).notNull(), // View count
+  showStatsOnEmbed: boolean("show_stats_on_embed").default(false).notNull(), // Pro: show stats publicly
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 }, (table) => {
