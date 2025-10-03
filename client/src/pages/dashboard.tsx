@@ -286,6 +286,125 @@ export default function DashboardPage() {
 
           {/* My Wall Tab */}
           <TabsContent value="wall" className="space-y-6">
+            {/* Engagement Stats Card */}
+            {wall && (
+              <Card className="border-electric-blue/20">
+                <CardHeader>
+                  <CardTitle className="text-xl">Engagement Stats</CardTitle>
+                  <p className="text-muted-foreground text-sm">
+                    Track how visitors interact with your wall
+                  </p>
+                </CardHeader>
+                <CardContent>
+                  {(user.plan || "free") === "free" ? (
+                    <div className="text-center py-8 space-y-4">
+                      <div className="flex justify-center gap-8 text-4xl mb-4 opacity-50">
+                        <div className="text-center">
+                          <div>🔥</div>
+                          <div className="text-sm text-muted-foreground mt-2">???</div>
+                        </div>
+                        <div className="text-center">
+                          <div>👀</div>
+                          <div className="text-sm text-muted-foreground mt-2">???</div>
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        <p className="text-muted-foreground">
+                          We're collecting engagement data, but you need Creator or Pro to view it!
+                        </p>
+                        <Button 
+                          onClick={() => {
+                            setShowUpgradeModal(true);
+                            setActiveTab("billing");
+                          }}
+                          className="gap-2"
+                          data-testid="button-upgrade-for-stats"
+                        >
+                          <Crown className="w-4 h-4" />
+                          Upgrade to View Stats
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-6">
+                      <div className="grid grid-cols-2 gap-6">
+                        <div className="text-center p-6 rounded-lg bg-gradient-to-br from-orange-500/10 to-red-500/10 border border-orange-500/20">
+                          <div className="text-5xl mb-2">🔥</div>
+                          <div className="text-3xl font-bold mb-1" data-testid="text-heat-count">
+                            {wall.heatCount || 0}
+                          </div>
+                          <div className="text-sm text-muted-foreground">
+                            Fire reactions
+                          </div>
+                          <div className="text-xs text-muted-foreground mt-2">
+                            One per visitor per day
+                          </div>
+                        </div>
+                        <div className="text-center p-6 rounded-lg bg-gradient-to-br from-blue-500/10 to-purple-500/10 border border-blue-500/20">
+                          <div className="text-5xl mb-2">👀</div>
+                          <div className="text-3xl font-bold mb-1" data-testid="text-view-count">
+                            {wall.viewCount || 0}
+                          </div>
+                          <div className="text-sm text-muted-foreground">
+                            Views
+                          </div>
+                          <div className="text-xs text-muted-foreground mt-2">
+                            Unique sessions
+                          </div>
+                        </div>
+                      </div>
+                      
+                      {user.plan === "pro" && (
+                        <div className="flex items-center justify-between p-4 bg-muted rounded-lg">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <Sparkles className="w-4 h-4 text-electric-blue" />
+                              <span className="font-medium">Show stats on public embed</span>
+                              <Badge variant="secondary" className="text-xs">
+                                <Crown className="w-3 h-3 mr-1" />
+                                Pro Only
+                              </Badge>
+                            </div>
+                            <p className="text-sm text-muted-foreground">
+                              Display fire and view counts on your embedded wall
+                            </p>
+                          </div>
+                          <Switch
+                            checked={wall.showStatsOnEmbed || false}
+                            onCheckedChange={(checked) => 
+                              updateWallMutation.mutate({ showStatsOnEmbed: checked })
+                            }
+                            data-testid="switch-show-stats-on-embed"
+                          />
+                        </div>
+                      )}
+                      
+                      {user.plan === "creator" && (
+                        <div className="text-center p-4 bg-muted/50 rounded-lg">
+                          <p className="text-sm text-muted-foreground">
+                            Want to show these stats publicly on your embed?
+                          </p>
+                          <Button 
+                            variant="outline" 
+                            size="sm" 
+                            className="mt-2 gap-2"
+                            onClick={() => {
+                              setShowUpgradeModal(true);
+                              setActiveTab("billing");
+                            }}
+                            data-testid="button-upgrade-to-pro"
+                          >
+                            <Crown className="w-3 h-3" />
+                            Upgrade to Pro
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
             <Card>
               <CardHeader>
                 <div className="flex items-center justify-between">
