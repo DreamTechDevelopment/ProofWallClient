@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Check, X, Trash2, ArrowLeft } from "lucide-react";
+import { Check, X, Trash2, ArrowLeft, Upload, FileSpreadsheet } from "lucide-react";
 import { Link } from "wouter";
 import type { PendingPost } from "@shared/schema";
 
@@ -17,6 +17,7 @@ export default function ModerationPage() {
   const { toast } = useToast();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [activeTab, setActiveTab] = useState<string>("pending");
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Fetch pending posts
   const { data: allPosts, isLoading } = useQuery<{ pendingPosts: PendingPost[] }>({
@@ -88,6 +89,47 @@ export default function ModerationPage() {
       toast({ title: "Error", description: "Failed to bulk reject", variant: "destructive" });
     },
   });
+
+  // CSV Import
+  const csvImportMutation = useMutation({
+    mutationFn: async (csvData: string) => {
+      const res = await apiRequest("POST", "/api/pending-posts/import-csv", { csvData });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/pending-posts"] });
+      toast({ 
+        title: "CSV imported successfully", 
+        description: `Imported ${data.imported} posts. ${data.errors > 0 ? `${data.errors} rows had errors.` : ''}` 
+      });
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    },
+    onError: () => {
+      toast({ title: "Error", description: "Failed to import CSV", variant: "destructive" });
+    },
+  });
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.name.endsWith('.csv')) {
+      toast({ title: "Invalid file", description: "Please upload a CSV file", variant: "destructive" });
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const csvData = event.target?.result as string;
+      csvImportMutation.mutate(csvData);
+    };
+    reader.onerror = () => {
+      toast({ title: "Error", description: "Failed to read file", variant: "destructive" });
+    };
+    reader.readAsText(file);
+  };
 
   const toggleSelect = (id: string) => {
     const newSelection = new Set(selectedIds);
@@ -196,6 +238,45 @@ export default function ModerationPage() {
             </p>
           </div>
         </div>
+
+        {/* CSV Import */}
+        <Card className="mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <FileSpreadsheet className="w-5 h-5" />
+              Import from CSV
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Upload a CSV file with columns: <code>author</code>, <code>content</code>, <code>image_url</code>, <code>product_tag</code>, <code>source</code>
+              </p>
+              <div className="flex gap-3 items-center">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv"
+                  onChange={handleFileUpload}
+                  className="hidden"
+                  data-testid="input-csv-file"
+                />
+                <Button
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={csvImportMutation.isPending}
+                  className="gap-2"
+                  data-testid="button-upload-csv"
+                >
+                  <Upload className="w-4 h-4" />
+                  {csvImportMutation.isPending ? "Importing..." : "Upload CSV"}
+                </Button>
+                <span className="text-xs text-muted-foreground">
+                  All posts will be added to the pending queue for review
+                </span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
 
         {/* Bulk Actions */}
         {selectedIds.size > 0 && (

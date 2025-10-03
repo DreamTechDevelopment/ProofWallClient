@@ -7,6 +7,7 @@ import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { randomUUID } from "crypto";
 import { nanoid } from "nanoid";
+import Papa from "papaparse";
 
 const JWT_SECRET = process.env.SESSION_SECRET || "your-secret-key";
 
@@ -845,6 +846,94 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ success: true, rejectedCount });
     } catch (error) {
       console.error("Bulk reject error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  // CSV Import endpoint
+  const csvRowSchema = z.object({
+    author: z.string().optional(),
+    content: z.string().optional(),
+    image_url: z.string().url().optional().or(z.literal('')),
+    product_tag: z.string().optional(),
+    source: z.string().optional().default("csv_import"),
+  });
+
+  // Helper to normalize CSV row (convert empty strings to undefined)
+  const normalizeRow = (row: any) => ({
+    author: row.author?.trim() || undefined,
+    content: row.content?.trim() || undefined,
+    image_url: row.image_url?.trim() || undefined,
+    product_tag: row.product_tag?.trim() || undefined,
+    source: row.source?.trim() || undefined,
+  });
+
+  app.post("/api/pending-posts/import-csv", authenticateToken, async (req, res) => {
+    try {
+      const { csvData } = req.body;
+      if (!csvData || typeof csvData !== 'string') {
+        return res.status(400).json({ message: "CSV data is required" });
+      }
+
+      // Parse CSV using papaparse
+      const parsed = Papa.parse(csvData, {
+        header: true,
+        skipEmptyLines: true,
+      });
+
+      if (parsed.errors.length > 0) {
+        return res.status(400).json({ 
+          message: "CSV parsing error",
+          errors: parsed.errors.slice(0, 5)
+        });
+      }
+
+      const rows = parsed.data as any[];
+      if (rows.length === 0) {
+        return res.status(400).json({ message: "CSV file is empty" });
+      }
+
+      const validRows = [];
+      const errors = [];
+
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        try {
+          const normalized = normalizeRow(row);
+          const validated = csvRowSchema.parse(normalized);
+          validRows.push(validated);
+        } catch (err) {
+          errors.push({ row: i + 1, error: err instanceof Error ? err.message : "Validation error" });
+        }
+      }
+
+      // Create pending posts for valid rows
+      const createdIds = [];
+      for (const row of validRows) {
+        try {
+          const pendingPost = await storage.createPendingPost({
+            userId: req.user!.id,
+            source: row.source || "csv_import",
+            author: row.author,
+            content: row.content,
+            imageUrl: row.image_url && row.image_url !== '' ? row.image_url : undefined,
+            productTag: row.product_tag,
+            status: "pending",
+          });
+          createdIds.push(pendingPost.id);
+        } catch (err) {
+          errors.push({ row: row, error: "Failed to create post" });
+        }
+      }
+
+      res.json({
+        success: true,
+        imported: createdIds.length,
+        errors: errors.length,
+        errorDetails: errors.slice(0, 10),
+      });
+    } catch (error) {
+      console.error("CSV import error:", error);
       res.status(500).json({ message: "Internal server error" });
     }
   });
