@@ -89,6 +89,21 @@ export const wallPosts = pgTable("wall_posts", {
   };
 });
 
+// Engagement events for server-side dedupe
+export const engagementEvents = pgTable("engagement_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  wallId: varchar("wall_id").references(() => walls.id, { onDelete: "cascade" }).notNull(),
+  eventType: text("event_type").notNull(), // "fire" or "view"
+  ipAddress: text("ip_address").notNull(),
+  eventDate: text("event_date").notNull(), // YYYY-MM-DD for fire dedupe
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => {
+  return {
+    wallIdIdx: index("idx_engagement_wall_id").on(table.wallId),
+    dedupeIdx: uniqueIndex("idx_engagement_dedupe").on(table.wallId, table.eventType, table.ipAddress, table.eventDate),
+  };
+});
+
 // Relations
 export const usersRelations = relations(users, ({ many }) => ({
   sessions: many(sessions),
@@ -178,6 +193,11 @@ export const insertWallPostSchema = createInsertSchema(wallPosts).omit({
   createdAt: true,
 });
 
+export const insertEngagementEventSchema = createInsertSchema(engagementEvents).omit({
+  id: true,
+  createdAt: true,
+});
+
 // Types
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
@@ -191,6 +211,8 @@ export type Post = typeof posts.$inferSelect;
 export type InsertPost = z.infer<typeof insertPostSchema>;
 export type WallPost = typeof wallPosts.$inferSelect;
 export type InsertWallPost = z.infer<typeof insertWallPostSchema>;
+export type EngagementEvent = typeof engagementEvents.$inferSelect;
+export type InsertEngagementEvent = z.infer<typeof insertEngagementEventSchema>;
 export type LoginRequest = z.infer<typeof loginSchema>;
 export type SignupRequest = z.infer<typeof signupSchema>;
 export type MagicLinkRequest = z.infer<typeof magicLinkSchema>;

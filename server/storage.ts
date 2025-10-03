@@ -5,6 +5,7 @@ import {
   walls,
   posts,
   wallPosts,
+  engagementEvents,
   type User, 
   type InsertUser, 
   type Session, 
@@ -16,7 +17,9 @@ import {
   type Post,
   type InsertPost,
   type WallPost,
-  type InsertWallPost
+  type InsertWallPost,
+  type EngagementEvent,
+  type InsertEngagementEvent
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and, gte, count, sql } from "drizzle-orm";
@@ -48,8 +51,9 @@ export interface IStorage {
   updateWall(id: string, updates: Partial<InsertWall>): Promise<Wall>;
   deleteWall(id: string): Promise<void>;
   getWallCount(userId: string): Promise<number>;
-  incrementHeat(wallId: string): Promise<Wall>;
-  incrementView(wallId: string): Promise<Wall>;
+  incrementHeat(wallId: string, ipAddress: string): Promise<{ success: boolean; wall?: Wall; alreadyRecorded?: boolean }>;
+  incrementView(wallId: string, ipAddress: string): Promise<{ success: boolean; wall?: Wall; alreadyRecorded?: boolean }>;
+  recordEngagementEvent(event: InsertEngagementEvent): Promise<EngagementEvent | null>;
 
   // Post methods
   getPost(id: string): Promise<Post | undefined>;
@@ -203,28 +207,94 @@ export class DatabaseStorage implements IStorage {
     return result?.count || 0;
   }
 
-  async incrementHeat(wallId: string): Promise<Wall> {
-    const [wall] = await db
-      .update(walls)
-      .set({ 
-        heatCount: sql`${walls.heatCount} + 1`,
-        updatedAt: new Date() 
-      })
-      .where(eq(walls.id, wallId))
-      .returning();
-    return wall;
+  async recordEngagementEvent(event: InsertEngagementEvent): Promise<EngagementEvent | null> {
+    try {
+      const [engagementEvent] = await db
+        .insert(engagementEvents)
+        .values(event)
+        .returning();
+      return engagementEvent;
+    } catch (error: any) {
+      // Unique constraint violation means already recorded
+      if (error.code === '23505') {
+        return null;
+      }
+      throw error;
+    }
   }
 
-  async incrementView(wallId: string): Promise<Wall> {
-    const [wall] = await db
-      .update(walls)
-      .set({ 
-        viewCount: sql`${walls.viewCount} + 1`,
-        updatedAt: new Date() 
-      })
-      .where(eq(walls.id, wallId))
-      .returning();
-    return wall;
+  async incrementHeat(wallId: string, ipAddress: string): Promise<{ success: boolean; wall?: Wall; alreadyRecorded?: boolean }> {
+    const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
+    
+    // Use transaction to ensure atomicity
+    return await db.transaction(async (tx) => {
+      // Try to record the engagement event using ON CONFLICT to avoid aborting transaction
+      const result = await tx
+        .insert(engagementEvents)
+        .values({
+          wallId,
+          eventType: 'fire',
+          ipAddress,
+          eventDate: today,
+        })
+        .onConflictDoNothing()
+        .returning();
+      
+      // If no rows returned, the event already exists (conflict)
+      if (result.length === 0) {
+        const [wall] = await tx.select().from(walls).where(eq(walls.id, wallId));
+        return { success: false, alreadyRecorded: true, wall };
+      }
+      
+      // Increment the heat count
+      const [wall] = await tx
+        .update(walls)
+        .set({ 
+          heatCount: sql`${walls.heatCount} + 1`,
+          updatedAt: new Date() 
+        })
+        .where(eq(walls.id, wallId))
+        .returning();
+      
+      return { success: true, wall };
+    });
+  }
+
+  async incrementView(wallId: string, ipAddress: string): Promise<{ success: boolean; wall?: Wall; alreadyRecorded?: boolean }> {
+    const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
+    
+    // Use transaction to ensure atomicity
+    return await db.transaction(async (tx) => {
+      // Try to record the engagement event using ON CONFLICT to avoid aborting transaction
+      const result = await tx
+        .insert(engagementEvents)
+        .values({
+          wallId,
+          eventType: 'view',
+          ipAddress,
+          eventDate: today,
+        })
+        .onConflictDoNothing()
+        .returning();
+      
+      // If no rows returned, the event already exists (conflict)
+      if (result.length === 0) {
+        const [wall] = await tx.select().from(walls).where(eq(walls.id, wallId));
+        return { success: false, alreadyRecorded: true, wall };
+      }
+      
+      // Increment the view count
+      const [wall] = await tx
+        .update(walls)
+        .set({ 
+          viewCount: sql`${walls.viewCount} + 1`,
+          updatedAt: new Date() 
+        })
+        .where(eq(walls.id, wallId))
+        .returning();
+      
+      return { success: true, wall };
+    });
   }
 
   // Post methods

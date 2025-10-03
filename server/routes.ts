@@ -9,6 +9,30 @@ import { randomUUID } from "crypto";
 
 const JWT_SECRET = process.env.SESSION_SECRET || "your-secret-key";
 
+// Helper function to extract client IP address
+function getClientIp(req: Request): string {
+  // Try x-forwarded-for header first (set by proxies/CDNs)
+  const forwarded = req.headers['x-forwarded-for'];
+  if (forwarded) {
+    const ips = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+    const firstIp = ips.split(',')[0].trim();
+    if (firstIp && firstIp !== 'unknown') {
+      return firstIp;
+    }
+  }
+  
+  // Fall back to req.ip (works with trust proxy enabled)
+  if (req.ip && req.ip !== '::1' && req.ip !== '127.0.0.1') {
+    return req.ip;
+  }
+  
+  // Last resort: use a combination of headers as a fingerprint
+  const userAgent = req.headers['user-agent'] || '';
+  const acceptLang = req.headers['accept-language'] || '';
+  const fingerprint = `${userAgent}-${acceptLang}`.substring(0, 100);
+  return `fp:${fingerprint}`;
+}
+
 // Extend Express Request type to include user and session
 declare global {
   namespace Express {
@@ -272,6 +296,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Public Embed API (no auth required)
+  app.get("/api/embed/:slug", async (req, res) => {
+    try {
+      const wall = await storage.getWallBySlug(req.params.slug);
+      if (!wall || !wall.isPublished) {
+        return res.status(404).json({ message: "Wall not found" });
+      }
+
+      // Get wall posts
+      const wallPosts = await storage.getWallPosts(wall.id);
+      
+      res.json({ 
+        ...wall,
+        posts: wallPosts 
+      });
+    } catch (error) {
+      console.error("Get embed wall error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
   // Wall API Routes
   app.get("/api/walls", authenticateToken, async (req, res) => {
     try {
@@ -370,12 +415,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Wall not found" });
       }
 
-      // Increment heat count
-      const updatedWall = await storage.incrementHeat(wall.id);
+      const ipAddress = getClientIp(req);
+      const result = await storage.incrementHeat(wall.id, ipAddress);
+      
+      if (result.alreadyRecorded) {
+        return res.json({ 
+          success: false, 
+          alreadyRecorded: true,
+          heatCount: result.wall?.heatCount || 0,
+          message: "Already added fire today"
+        });
+      }
       
       res.json({ 
         success: true, 
-        heatCount: updatedWall.heatCount,
+        heatCount: result.wall?.heatCount || 0,
         message: "🔥 Added! Thanks!"
       });
     } catch (error) {
@@ -391,12 +445,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Wall not found" });
       }
 
-      // Increment view count
-      const updatedWall = await storage.incrementView(wall.id);
+      const ipAddress = getClientIp(req);
+      const result = await storage.incrementView(wall.id, ipAddress);
       
       res.json({ 
-        success: true, 
-        viewCount: updatedWall.viewCount
+        success: result.success,
+        alreadyRecorded: result.alreadyRecorded,
+        viewCount: result.wall?.viewCount || 0
       });
     } catch (error) {
       console.error("Track view error:", error);

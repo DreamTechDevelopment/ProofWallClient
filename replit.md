@@ -1,8 +1,10 @@
-# ProofWall Authentication & Dashboard Platform
+# ProofWall - Live Social Proof Wall Platform
 
 ## Overview
 
-ProofWall is a full-stack web application that provides user authentication, session management, and dashboard analytics. The platform supports multiple authentication methods including traditional email/password, magic link authentication, and Web3 wallet integration (MetaMask). It features a comprehensive admin panel with audit logging capabilities and user activity tracking.
+ProofWall is a self-serve platform for creating and embedding live walls of customer activity (social posts, reviews, wallet connects). The platform features wall and post management, three subscription tiers (Free, Creator, Pro), theme/layout customization, embed code generation, and engagement tracking with Fire 🔥 and Views 👀 metrics.
+
+The platform also includes user authentication, session management, and dashboard analytics with multiple authentication methods including traditional email/password, magic link authentication, and Web3 wallet integration (MetaMask).
 
 ## User Preferences
 
@@ -88,6 +90,28 @@ The application uses PostgreSQL with the following core tables:
 
 5. **apiStats**: API usage analytics (schema defined but implementation details not shown in provided files)
 
+6. **walls**: ProofWall content walls
+   - User-owned walls with unique slugs
+   - Theme and layout customization options
+   - Publishing status and visibility controls
+   - Engagement metrics (heatCount, viewCount)
+   - Plan-based stats display settings (showStatsOnEmbed)
+
+7. **posts**: Social proof content items
+   - Post type, author, content, and media
+   - Source tracking (platform, URL)
+   - Featured status flag
+
+8. **wallPosts**: Many-to-many relationship between walls and posts
+   - Links posts to specific walls
+   - Order tracking for post display
+
+9. **engagementEvents**: Server-side deduplication for engagement tracking
+   - Records fire (🔥) and view (👀) events
+   - IP-based deduplication (one per IP per day per event type)
+   - Unique index on (wallId, eventType, ipAddress, eventDate)
+   - Ensures accurate engagement metrics without client-side manipulation
+
 **ORM Choice**: Drizzle ORM selected for:
 - Type-safety with TypeScript
 - SQL-like query building
@@ -169,3 +193,43 @@ The application uses PostgreSQL with the following core tables:
 - `DATABASE_URL`: PostgreSQL connection string (Neon Database)
 - `SESSION_SECRET`: JWT signing secret (defaults to "your-secret-key" - should be changed in production)
 - `NODE_ENV`: Environment mode (development/production)
+
+## Recent Changes
+
+### Engagement Tracking & Server-Side Deduplication (October 2025)
+
+**Implemented comprehensive engagement tracking system with server-side deduplication:**
+
+1. **Database Schema:**
+   - Created `engagementEvents` table with unique index on (wallId, eventType, ipAddress, eventDate)
+   - Prevents duplicate engagement events at the database level
+
+2. **IP Extraction & Trust Proxy:**
+   - Enabled Express `trust proxy` setting for correct IP extraction behind proxies/CDNs
+   - Created `getClientIp()` helper function with fallback chain:
+     - Primary: x-forwarded-for header (first IP)
+     - Secondary: req.ip (with trust proxy enabled)
+     - Fallback: fingerprint from user-agent + accept-language
+
+3. **Transaction-Based Deduplication:**
+   - Updated `incrementHeat()` and `incrementView()` to use database transactions
+   - Uses `INSERT ... ON CONFLICT DO NOTHING` to prevent transaction aborts
+   - Returns `alreadyRecorded` flag when duplicate detected
+   - Ensures consistency between dedupe records and engagement counts
+
+4. **API Endpoints:**
+   - POST /api/walls/slug/:slug/fire - Add fire (deduplicated per IP per day)
+   - POST /api/walls/slug/:slug/view - Track view (deduplicated per IP per day)
+   - Both return success status, counts, and alreadyRecorded flag
+
+5. **Security & Reliability:**
+   - IP-based deduplication prevents client-side manipulation
+   - Transaction atomicity ensures data consistency
+   - Fingerprint fallback prevents global blocking when IP unavailable
+   - Tested end-to-end with successful duplicate prevention
+
+**Key Files Modified:**
+- `server/index.ts` - Added trust proxy configuration
+- `server/routes.ts` - Added getClientIp() helper and updated engagement routes
+- `server/storage.ts` - Implemented transaction-based dedupe logic
+- `shared/schema.ts` - Added engagementEvents table schema
