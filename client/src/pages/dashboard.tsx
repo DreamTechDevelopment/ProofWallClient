@@ -41,6 +41,149 @@ interface WallWithPosts extends Wall {
   posts: Post[];
 }
 
+interface AttributionMetricsProps {
+  wallId: string;
+  userPlan: string;
+}
+
+function AttributionMetrics({ wallId, userPlan }: AttributionMetricsProps) {
+  const [dateRange, setDateRange] = useState("7");
+  
+  // Fetch attribution metrics
+  const { data: metrics, isLoading } = useQuery({
+    queryKey: ["/api/walls", wallId, "metrics", dateRange],
+    queryFn: async () => {
+      const res = await apiRequest("GET", `/api/walls/${wallId}/metrics?days=${dateRange}`, {});
+      return res.json();
+    },
+  });
+
+  if (isLoading) {
+    return (
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <div key={i} className="h-24 bg-muted rounded-lg animate-pulse" />
+        ))}
+      </div>
+    );
+  }
+
+  // Creator plan: Show only CTA clicks
+  if (userPlan === "creator") {
+    return (
+      <div className="space-y-4">
+        {/* Date Range Filter */}
+        <div className="flex items-center gap-2">
+          <Label>Time Range:</Label>
+          <Select value={dateRange} onValueChange={setDateRange}>
+            <SelectTrigger className="w-32" data-testid="select-date-range">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="7">Last 7 days</SelectItem>
+              <SelectItem value="30">Last 30 days</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* CTA Clicks Only */}
+        <div className="grid grid-cols-1 gap-4">
+          <div className="text-center p-6 rounded-lg bg-gradient-to-br from-blue-500/10 to-purple-500/10 border border-blue-500/20">
+            <div className="text-5xl mb-2">🎯</div>
+            <div className="text-3xl font-bold mb-1" data-testid="text-cta-clicks">
+              {metrics?.clicks || 0}
+            </div>
+            <div className="text-sm text-muted-foreground">
+              CTA Clicks
+            </div>
+          </div>
+        </div>
+
+        {/* Upgrade to Pro CTA */}
+        <div className="text-center p-4 bg-muted/50 rounded-lg">
+          <p className="text-sm text-muted-foreground mb-2">
+            Want to see conversions, revenue, and CVR?
+          </p>
+          <Button variant="outline" size="sm" className="gap-2" data-testid="button-upgrade-to-pro-metrics">
+            <Crown className="w-3 h-3" />
+            Upgrade to Pro
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // Pro plan: Show full metrics
+  const conversionRate = metrics?.clicks > 0 
+    ? ((metrics?.conversions || 0) / metrics.clicks * 100).toFixed(2)
+    : "0.00";
+
+  return (
+    <div className="space-y-4">
+      {/* Date Range Filter */}
+      <div className="flex items-center gap-2">
+        <Label>Time Range:</Label>
+        <Select value={dateRange} onValueChange={setDateRange}>
+          <SelectTrigger className="w-32" data-testid="select-date-range">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="7">Last 7 days</SelectItem>
+            <SelectItem value="30">Last 30 days</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      {/* Full Metrics Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* CTA Clicks */}
+        <div className="text-center p-6 rounded-lg bg-gradient-to-br from-blue-500/10 to-purple-500/10 border border-blue-500/20">
+          <div className="text-4xl mb-2">🎯</div>
+          <div className="text-2xl font-bold mb-1" data-testid="text-cta-clicks">
+            {metrics?.clicks || 0}
+          </div>
+          <div className="text-sm text-muted-foreground">
+            CTA Clicks
+          </div>
+        </div>
+
+        {/* Conversions */}
+        <div className="text-center p-6 rounded-lg bg-gradient-to-br from-green-500/10 to-emerald-500/10 border border-green-500/20">
+          <div className="text-4xl mb-2">✅</div>
+          <div className="text-2xl font-bold mb-1" data-testid="text-conversions">
+            {metrics?.conversions || 0}
+          </div>
+          <div className="text-sm text-muted-foreground">
+            Conversions
+          </div>
+        </div>
+
+        {/* Revenue */}
+        <div className="text-center p-6 rounded-lg bg-gradient-to-br from-yellow-500/10 to-orange-500/10 border border-yellow-500/20">
+          <div className="text-4xl mb-2">💰</div>
+          <div className="text-2xl font-bold mb-1" data-testid="text-revenue">
+            ${((metrics?.revenueCents || 0) / 100).toFixed(2)}
+          </div>
+          <div className="text-sm text-muted-foreground">
+            Revenue
+          </div>
+        </div>
+
+        {/* Conversion Rate */}
+        <div className="text-center p-6 rounded-lg bg-gradient-to-br from-purple-500/10 to-pink-500/10 border border-purple-500/20">
+          <div className="text-4xl mb-2">📈</div>
+          <div className="text-2xl font-bold mb-1" data-testid="text-cvr">
+            {conversionRate}%
+          </div>
+          <div className="text-sm text-muted-foreground">
+            Conversion Rate
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   const { user, logout, isAuthenticated } = useAuth();
   const [, navigate] = useLocation();
@@ -731,6 +874,31 @@ export default function DashboardPage() {
                       </div>
                     </>
                   )}
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Attribution Metrics Panel */}
+            {wall && (user.plan === "creator" || user.plan === "pro") && (
+              <Card className="border-purple-500/20">
+                <CardHeader>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <CardTitle className="text-2xl flex items-center gap-2">
+                        📊 Attribution Metrics
+                        <Badge variant="secondary" className="text-xs">
+                          <Crown className="w-3 h-3 mr-1" />
+                          {user.plan === "pro" ? "Full Access" : "CTA Clicks Only"}
+                        </Badge>
+                      </CardTitle>
+                      <p className="text-muted-foreground mt-1">
+                        Performance data for your ProofWall
+                      </p>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                  <AttributionMetrics wallId={wall.id} userPlan={user.plan || "free"} />
                 </CardContent>
               </Card>
             )}
