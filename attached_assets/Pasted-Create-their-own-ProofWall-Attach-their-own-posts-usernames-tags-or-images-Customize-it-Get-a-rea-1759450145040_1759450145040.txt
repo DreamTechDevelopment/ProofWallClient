@@ -1,0 +1,69 @@
+Create their own ProofWall
+Attach their own posts, usernames, tags, or images
+Customize it
+Get a ready-to-copy API link or embed code
+All automatically, without needing to talk to you
+🧠 So here’s the real product description and build plan you should give Replit:
+✅ Product Name: ProofWall
+✨ Description:
+ProofWall is a viral widget that lets anyone create a live wall of social proof — showing real-time social media posts, usernames, and shoutouts — and embed it on their website.
+The ProofWall embed is already working via API.
+Now we are building the creator backend so that:
+Any user can sign up
+Create and customize their own ProofWall
+Add entries manually (via form)
+Or attach social media handles/hashtags to pull content automatically (future feature)
+Get their own API endpoint or embed code
+And plug it into Webflow, Shopify, or anywhere with zero coding
+This turns ProofWall into a self-serve product like Linktree, Product Hunt badges, or Typeform — users get a plug-and-play viral proof tool to boost trust and FOMO on their own site.
+🏗️ What we’ve already built:
+✅ API endpoint to fetch ProofWall content
+✅ Display-ready cards (as shown in screenshot)
+✅ Embed script that works in Webflow
+✅ Backend logic to store/display submissions
+🔧 What we need now (Replit should build this):
+1. User auth & dashboard
+Email + magic link login (or password)
+On signup, create new user + default wall
+Dashboard shows:
+Wall preview
+Entries (with edit/delete)
+Form to add new posts (image, text, handle, platform)
+Wall settings (layout: grid, carousel, dark/light)
+2. Wall creation & customization
+Each user gets a unique API endpoint (e.g. /api/wall/:user_id)
+User can:
+Name their wall
+Add title/subtitle
+Choose layout type
+Choose dark/light mode
+(Later) auto-pull from social handles
+3. Embed code generator
+Auto-generate JS snippet or <iframe> they can copy and paste
+Example:
+<script src="https://proofwall.com/embed.js?id=abc123"></script>
+4. Backend logic (continued)
+Store user data and wall config
+Assign unique wall ID
+CRUD for wall entries (title, image, handle, platform, etc.)
+Use MongoDB, Supabase, or PostgreSQL (whichever Replit supports best)
+🖥️ Landing Page
+This should be part of the app or linked from it.
+Hero:
+Headline: “Add a Wall of Hype to Your Site”
+Subhead: “Live posts. Real fans. Auto-embed in 2 minutes.”
+CTA: “Create Your Wall”
+Live Preview Section
+Live working demo of a wall with dummy data
+“Want your own wall?” CTA → signup
+How It Works
+Sign up
+Add your posts or handles
+Copy/paste the code
+Done — your Wall of Proof is live
+🧠 Replit Setup Recap
+Stack: Next.js or React + Node (or Replit's native backend framework)
+Auth: Magic link + JWT (auth + session)
+DB: Lightweight storage for users + walls + entries
+Admin UI: Dashboard per user to manage their wall
+Public Endpoint: Serves JSON or HTML wall to be embedded
