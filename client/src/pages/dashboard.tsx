@@ -86,8 +86,8 @@ function AttributionMetrics({ wallId, userPlan }: AttributionMetricsProps) {
           </Select>
         </div>
 
-        {/* CTA Clicks Only */}
-        <div className="grid grid-cols-1 gap-4">
+        {/* CTA Clicks and Outbound Clicks */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="text-center p-6 rounded-lg bg-gradient-to-br from-blue-500/10 to-purple-500/10 border border-blue-500/20">
             <div className="text-5xl mb-2">🎯</div>
             <div className="text-3xl font-bold mb-1" data-testid="text-cta-clicks">
@@ -95,6 +95,15 @@ function AttributionMetrics({ wallId, userPlan }: AttributionMetricsProps) {
             </div>
             <div className="text-sm text-muted-foreground">
               CTA Clicks
+            </div>
+          </div>
+          <div className="text-center p-6 rounded-lg bg-gradient-to-br from-indigo-500/10 to-cyan-500/10 border border-indigo-500/20">
+            <div className="text-5xl mb-2">👆</div>
+            <div className="text-3xl font-bold mb-1" data-testid="text-outbound-clicks">
+              {metrics?.outboundClicks || 0}
+            </div>
+            <div className="text-sm text-muted-foreground">
+              Outbound Clicks
             </div>
           </div>
         </div>
@@ -134,8 +143,8 @@ function AttributionMetrics({ wallId, userPlan }: AttributionMetricsProps) {
         </Select>
       </div>
 
-      {/* Full Metrics Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Full Metrics Grid - Expanded to 5 columns */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
         {/* CTA Clicks */}
         <div className="text-center p-6 rounded-lg bg-gradient-to-br from-blue-500/10 to-purple-500/10 border border-blue-500/20">
           <div className="text-4xl mb-2">🎯</div>
@@ -177,6 +186,17 @@ function AttributionMetrics({ wallId, userPlan }: AttributionMetricsProps) {
           </div>
           <div className="text-sm text-muted-foreground">
             Conversion Rate
+          </div>
+        </div>
+
+        {/* Outbound Clicks */}
+        <div className="text-center p-6 rounded-lg bg-gradient-to-br from-indigo-500/10 to-cyan-500/10 border border-indigo-500/20">
+          <div className="text-4xl mb-2">👆</div>
+          <div className="text-2xl font-bold mb-1" data-testid="text-outbound-clicks">
+            {metrics?.outboundClicks || 0}
+          </div>
+          <div className="text-sm text-muted-foreground">
+            Outbound Clicks
           </div>
         </div>
       </div>

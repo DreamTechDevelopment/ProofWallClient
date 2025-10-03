@@ -631,6 +631,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Get metrics
       const metrics = await storage.getWallMetrics(wallId, startDate, endDate);
+      const outboundClicks = await storage.getWallOutboundClickCount(wallId, startDate, endDate);
 
       // Apply plan-based gating
       const userPlan = req.user!.plan || "free";
@@ -642,17 +643,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       if (userPlan === "creator") {
-        // Creator: Only clicks
+        // Creator: Only CTA clicks and outbound clicks
         return res.json({
-          clicks: metrics.totalClicks
+          clicks: metrics.totalClicks,
+          outboundClicks: outboundClicks
         });
       }
 
-      // Pro plan - full metrics
+      // Pro plan - full metrics including outbound clicks
       res.json({
         clicks: metrics.totalClicks,
         conversions: metrics.totalConversions,
-        revenueCents: metrics.totalRevenueCents
+        revenueCents: metrics.totalRevenueCents,
+        outboundClicks: outboundClicks
       });
     } catch (error) {
       console.error("Get wall metrics error:", error);
