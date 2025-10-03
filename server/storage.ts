@@ -10,6 +10,7 @@ import {
   attributedOrders,
   outboundClicks,
   pendingPosts,
+  wallCustomization,
   type User, 
   type InsertUser, 
   type Session, 
@@ -31,7 +32,9 @@ import {
   type OutboundClick,
   type InsertOutboundClick,
   type PendingPost,
-  type InsertPendingPost
+  type InsertPendingPost,
+  type WallCustomization,
+  type InsertWallCustomization
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and, gte, count, sql } from "drizzle-orm";
@@ -106,6 +109,11 @@ export interface IStorage {
   rejectPendingPost(id: string): Promise<{ success: boolean }>;
   bulkApprovePendingPosts(ids: string[]): Promise<number>;
   bulkRejectPendingPosts(ids: string[]): Promise<number>;
+
+  // Wall customization methods
+  getWallCustomization(wallId: string): Promise<WallCustomization | undefined>;
+  createWallCustomization(customization: InsertWallCustomization): Promise<WallCustomization>;
+  updateWallCustomization(wallId: string, updates: Partial<InsertWallCustomization>): Promise<WallCustomization>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -624,6 +632,39 @@ export class DatabaseStorage implements IStorage {
       if (result.success) rejectedCount++;
     }
     return rejectedCount;
+  }
+
+  // Wall customization methods
+  async getWallCustomization(wallId: string): Promise<WallCustomization | undefined> {
+    const [customization] = await db
+      .select()
+      .from(wallCustomization)
+      .where(eq(wallCustomization.wallId, wallId));
+    return customization || undefined;
+  }
+
+  async createWallCustomization(customization: InsertWallCustomization): Promise<WallCustomization> {
+    const [newCustomization] = await db
+      .insert(wallCustomization)
+      .values(customization)
+      .returning();
+    return newCustomization;
+  }
+
+  async updateWallCustomization(wallId: string, updates: Partial<InsertWallCustomization>): Promise<WallCustomization> {
+    const existing = await this.getWallCustomization(wallId);
+    
+    if (!existing) {
+      // Create new customization if it doesn't exist
+      return this.createWallCustomization({ ...updates, wallId });
+    }
+
+    const [updated] = await db
+      .update(wallCustomization)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(wallCustomization.wallId, wallId))
+      .returning();
+    return updated;
   }
 }
 

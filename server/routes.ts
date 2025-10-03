@@ -938,6 +938,66 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Wall customization endpoints
+  app.get("/api/walls/:wallId/customization", authenticateToken, async (req, res) => {
+    try {
+      const wall = await storage.getWall(req.params.wallId);
+      if (!wall || wall.userId !== req.user!.id) {
+        return res.status(404).json({ message: "Wall not found" });
+      }
+
+      const customization = await storage.getWallCustomization(req.params.wallId);
+      res.json({ customization: customization || null });
+    } catch (error) {
+      console.error("Get customization error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  // Public customization endpoint (for embed pages)
+  app.get("/api/walls/slug/:slug/customization", async (req, res) => {
+    try {
+      const wall = await storage.getWallBySlug(req.params.slug);
+      if (!wall) {
+        return res.status(404).json({ message: "Wall not found" });
+      }
+
+      const customization = await storage.getWallCustomization(wall.id);
+      res.json({ customization: customization || null });
+    } catch (error) {
+      console.error("Get public customization error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  app.put("/api/walls/:wallId/customization", authenticateToken, async (req, res) => {
+    try {
+      const wall = await storage.getWall(req.params.wallId);
+      if (!wall || wall.userId !== req.user!.id) {
+        return res.status(404).json({ message: "Wall not found" });
+      }
+
+      // Plan-based feature gating
+      const userPlan = req.user!.plan || "free";
+      
+      // Only Creator+ users can customize colors and fonts
+      if (userPlan === "free") {
+        return res.status(403).json({ message: "Customization requires Creator or Pro plan" });
+      }
+
+      // Only Pro users can remove branding and use custom CSS
+      if ((req.body.removeBranding || req.body.customCss) && userPlan !== "pro") {
+        return res.status(403).json({ message: "Removing branding and custom CSS require Pro plan" });
+      }
+
+      const customization = await storage.updateWallCustomization(req.params.wallId, req.body);
+      res.json({ customization });
+    } catch (error) {
+      console.error("Update customization error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }

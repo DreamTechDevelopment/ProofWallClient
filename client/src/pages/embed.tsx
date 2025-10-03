@@ -38,6 +38,17 @@ export default function EmbedPage() {
     enabled: !!slug,
   });
 
+  // Fetch wall customization (public - no auth needed)
+  const { data: customizationData } = useQuery({
+    queryKey: ["/api/walls", wall?.id, "customization-public"],
+    enabled: !!wall?.id,
+    queryFn: async () => {
+      const res = await fetch(`/api/walls/slug/${slug}/customization`);
+      if (!res.ok) return { customization: null };
+      return res.json();
+    },
+  });
+
   // Track view on mount (once per session)
   useEffect(() => {
     if (!wall || hasTrackedView) return;
@@ -160,27 +171,49 @@ export default function EmbedPage() {
 
   const posts = wall.posts || [];
   const isDark = wall.theme === "dark";
+  const customization = customizationData?.customization;
+
+  // Determine image shape class
+  const getImageShapeClass = () => {
+    if (!customization?.imageShape) return "rounded-lg";
+    switch (customization.imageShape) {
+      case "square": return "rounded-none";
+      case "circle": return "rounded-full";
+      case "rounded": return "rounded-lg";
+      default: return "rounded-lg";
+    }
+  };
 
   return (
     <div 
-      className={`min-h-screen ${
-        isDark 
-          ? "bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950" 
-          : "bg-gradient-to-br from-slate-50 via-white to-slate-100"
-      }`}
+      className="min-h-screen"
+      style={{
+        backgroundColor: customization?.backgroundColor || (isDark ? "#020617" : "#f8fafc"),
+        color: customization?.textColor || (isDark ? "#ffffff" : "#0f172a"),
+      }}
     >
       <div className="max-w-7xl mx-auto px-4 py-12">
         {/* Header */}
         <div className="text-center mb-8">
-          <h1 className={`text-4xl font-bold mb-2 ${isDark ? "text-white" : "text-slate-900"}`}>
+          <h1 
+            className="text-4xl font-bold mb-2"
+            style={{
+              color: customization?.textColor || (isDark ? "#ffffff" : "#0f172a"),
+              fontFamily: customization?.fontFamily || "Inter",
+            }}
+          >
             {wall.title}
           </h1>
           <div className="flex items-center justify-center gap-4 mt-4 flex-wrap">
             {wall.ctaUrl && (
               <Button
                 onClick={handleCtaClick}
-                className="gap-2 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700"
+                className="gap-2"
                 size="lg"
+                style={{
+                  backgroundColor: customization?.primaryColor || "#3b82f6",
+                  color: "#ffffff",
+                }}
                 data-testid="button-cta"
               >
                 <ExternalLink className="w-4 h-4" />
@@ -246,7 +279,7 @@ export default function EmbedPage() {
                       <img 
                         src={post.imageUrl} 
                         alt={post.content || "Post image"}
-                        className="w-full h-48 object-cover rounded-lg"
+                        className={`w-full h-48 object-cover ${getImageShapeClass()}`}
                         data-testid={`img-post-${post.id}`}
                       />
                     )}
