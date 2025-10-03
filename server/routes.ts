@@ -89,9 +89,10 @@ const requireAdmin = (req: Request, res: Response, next: NextFunction) => {
 };
 
 // Helper function to generate unique slug
-function generateSlug(base: string): string {
+function generateSlug(base?: string): string {
   const random = Math.random().toString(36).substring(2, 8);
-  return `${base.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${random}`;
+  const cleanBase = (base || 'wall').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  return `${cleanBase}-${random}`;
 }
 
 // Plan limits
@@ -355,7 +356,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/walls", authenticateToken, async (req, res) => {
     try {
-      const { title, theme, layout } = req.body;
+      const { title, name, theme, layout } = req.body;
+      
+      // Use title or name, fallback to default
+      const wallTitle = title || name || "My Wall";
       
       // Check plan limits
       const wallCount = await storage.getWallCount(req.user!.id);
@@ -368,11 +372,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      const slug = generateSlug(title);
+      const slug = generateSlug(wallTitle);
       const wall = await storage.createWall({
         userId: req.user!.id,
         slug,
-        title,
+        title: wallTitle,
         theme: theme || 'light',
         layout: layout || 'grid',
         isPublished: true,
