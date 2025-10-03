@@ -7,6 +7,12 @@ async function throwIfResNotOk(res: Response) {
   }
 }
 
+// Get auth token from localStorage
+function getAuthHeaders(): Record<string, string> {
+  const token = localStorage.getItem("proofwall_token");
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 export async function apiRequest(
   method: string,
   url: string,
@@ -14,10 +20,21 @@ export async function apiRequest(
 ): Promise<Response> {
   const res = await fetch(url, {
     method,
-    headers: data ? { "Content-Type": "application/json" } : {},
+    headers: {
+      ...getAuthHeaders(),
+      ...(data ? { "Content-Type": "application/json" } : {}),
+    },
     body: data ? JSON.stringify(data) : undefined,
     credentials: "include",
   });
+
+  // Handle token expiration (only for protected routes, not auth endpoints)
+  if (res.status === 401 && !url.includes("/api/auth/")) {
+    localStorage.removeItem("proofwall_token");
+    localStorage.removeItem("proofwall_user");
+    window.location.href = "/";
+    throw new Error("Authentication expired");
+  }
 
   await throwIfResNotOk(res);
   return res;
@@ -29,12 +46,24 @@ export const getQueryFn: <T>(options: {
 }) => QueryFunction<T> =
   ({ on401: unauthorizedBehavior }) =>
   async ({ queryKey }) => {
-    const res = await fetch(queryKey.join("/") as string, {
+    const url = queryKey.join("/") as string;
+    const res = await fetch(url, {
+      headers: getAuthHeaders(),
       credentials: "include",
     });
 
-    if (unauthorizedBehavior === "returnNull" && res.status === 401) {
-      return null;
+    if (res.status === 401) {
+      // Clear expired auth for protected routes
+      if (!url.includes("/api/auth/")) {
+        localStorage.removeItem("proofwall_token");
+        localStorage.removeItem("proofwall_user");
+        window.location.href = "/";
+      }
+      
+      if (unauthorizedBehavior === "returnNull") {
+        return null;
+      }
+      throw new Error("Authentication expired");
     }
 
     await throwIfResNotOk(res);
