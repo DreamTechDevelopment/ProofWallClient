@@ -1,11 +1,12 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { loginSchema, signupSchema, magicLinkSchema, type User, type Session } from "@shared/schema";
+import { loginSchema, signupSchema, magicLinkSchema, attributionClickRequestSchema, attributionConversionRequestSchema, type User, type Session } from "@shared/schema";
 import { z } from "zod";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { randomUUID } from "crypto";
+import { nanoid } from "nanoid";
 
 const JWT_SECRET = process.env.SESSION_SECRET || "your-secret-key";
 
@@ -455,6 +456,165 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
     } catch (error) {
       console.error("Track view error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  // Attribution API Routes (Public - no auth required)
+  app.post("/api/attribution/click", async (req, res) => {
+    try {
+      const data = attributionClickRequestSchema.parse(req.body);
+      
+      // Get wall by slug
+      const wall = await storage.getWallBySlug(data.wallSlug);
+      if (!wall || !wall.isPublished) {
+        return res.status(404).json({ message: "Wall not found" });
+      }
+
+      // Generate session token
+      const sessionToken = nanoid(32);
+      
+      // Track click with 24h expiry
+      const expiresAt = new Date();
+      expiresAt.setHours(expiresAt.getHours() + 24);
+      
+      const ipAddress = getClientIp(req);
+      const userAgent = req.headers['user-agent'] || '';
+      
+      await storage.trackAttributionClick({
+        wallId: wall.id,
+        sessionToken,
+        ipAddress,
+        userAgent,
+        clickedAt: new Date(),
+        expiresAt,
+      });
+
+      // Return session token for client to store
+      res.json({ 
+        success: true, 
+        sessionToken,
+        wallSlug: data.wallSlug,
+        expiresAt: expiresAt.toISOString()
+      });
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid request data", errors: error.errors });
+      }
+      console.error("Attribution click error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  app.post("/api/attribution/conversion", async (req, res) => {
+    try {
+      const data = attributionConversionRequestSchema.parse(req.body);
+      
+      // Get wall by slug
+      const wall = await storage.getWallBySlug(data.wallSlug);
+      if (!wall) {
+        return res.status(404).json({ message: "Wall not found" });
+      }
+
+      // Get latest click for this session within 24h
+      const click = await storage.getLatestClick(data.sessionToken, wall.id);
+      if (!click) {
+        return res.status(404).json({ message: "No attribution click found or expired" });
+      }
+
+      // Convert subtotal to cents
+      const subtotalCents = Math.round(data.subtotal * 100);
+      
+      // Record conversion with deduplication by orderId
+      const order = await storage.recordConversion({
+        orderId: data.orderId,
+        wallId: wall.id,
+        sessionToken: data.sessionToken,
+        subtotalCents,
+        currency: data.currency || "USD",
+        purchasedAt: data.purchasedAt ? new Date(data.purchasedAt) : new Date(),
+        rawPayload: req.body,
+      });
+
+      if (!order) {
+        return res.json({ 
+          success: false, 
+          message: "Order already attributed",
+          alreadyRecorded: true 
+        });
+      }
+
+      res.json({ 
+        success: true, 
+        message: "Conversion attributed successfully",
+        orderId: data.orderId
+      });
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: "Invalid request data", errors: error.errors });
+      }
+      console.error("Attribution conversion error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  app.get("/api/walls/:id/metrics", authenticateToken, async (req, res) => {
+    try {
+      const wallId = req.params.id;
+      const wall = await storage.getWall(wallId);
+      
+      if (!wall) {
+        return res.status(404).json({ message: "Wall not found" });
+      }
+
+      // Verify user owns the wall
+      if (wall.userId !== req.user!.id) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+
+      // Get date range from query params (default to 30 days)
+      const daysParam = req.query.days ? parseInt(req.query.days as string) : 30;
+      const days = [7, 30].includes(daysParam) ? daysParam : 30;
+      
+      const endDate = new Date();
+      const startDate = new Date();
+      startDate.setDate(startDate.getDate() - days);
+
+      // Get metrics
+      const metrics = await storage.getWallMetrics(wallId, startDate, endDate);
+
+      // Apply plan-based gating
+      const userPlan = req.user!.plan;
+      
+      if (userPlan === "free") {
+        return res.json({
+          plan: "free",
+          upgrade: true,
+          message: "Upgrade to see conversion metrics"
+        });
+      }
+
+      if (userPlan === "creator") {
+        return res.json({
+          plan: "creator",
+          totalClicks: metrics.totalClicks,
+          upgrade: true,
+          message: "Upgrade to Pro to see revenue and conversions"
+        });
+      }
+
+      // Pro plan - full metrics
+      res.json({
+        plan: "pro",
+        totalClicks: metrics.totalClicks,
+        totalConversions: metrics.totalConversions,
+        totalRevenueCents: metrics.totalRevenueCents,
+        totalRevenue: (metrics.totalRevenueCents / 100).toFixed(2),
+        conversionRate: metrics.conversionRate.toFixed(2),
+        dateRange: { days, startDate, endDate }
+      });
+    } catch (error) {
+      console.error("Get wall metrics error:", error);
       res.status(500).json({ message: "Internal server error" });
     }
   });
