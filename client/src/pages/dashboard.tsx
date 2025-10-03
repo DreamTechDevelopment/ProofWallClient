@@ -543,6 +543,198 @@ export default function DashboardPage() {
               </CardContent>
             </Card>
 
+            {/* Sales Attribution Card */}
+            {wall && (
+              <Card className="border-green-500/20">
+                <CardHeader>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <CardTitle className="text-2xl flex items-center gap-2">
+                        🎯 Sales Attribution
+                        {(user.plan === "creator" || user.plan === "pro") && (
+                          <Badge variant="secondary" className="text-xs">
+                            <Crown className="w-3 h-3 mr-1" />
+                            {user.plan === "pro" ? "Full Access" : "CTA Clicks"}
+                          </Badge>
+                        )}
+                      </CardTitle>
+                      <p className="text-muted-foreground mt-1">
+                        Track how many orders and revenue your ProofWall drives
+                      </p>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                  {(user.plan || "free") === "free" ? (
+                    <div className="text-center py-8 space-y-4">
+                      <div className="text-6xl mb-4">💰</div>
+                      <div className="space-y-2">
+                        <p className="text-lg font-medium">Unlock Sales Attribution</p>
+                        <p className="text-muted-foreground">
+                          See exactly how many orders and revenue your ProofWall generates
+                        </p>
+                        <Button 
+                          onClick={() => {
+                            setShowUpgradeModal(true);
+                            setActiveTab("billing");
+                          }}
+                          className="gap-2 mt-4"
+                          data-testid="button-upgrade-for-attribution"
+                        >
+                          <Crown className="w-4 h-4" />
+                          Upgrade to Creator
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      {/* CTA Settings */}
+                      <div className="space-y-4">
+                        <div className="space-y-2">
+                          <Label>Call-to-Action URL</Label>
+                          <Input
+                            value={wall.ctaUrl || ""}
+                            onChange={(e) => updateWallMutation.mutate({ ctaUrl: e.target.value })}
+                            placeholder="https://yourstore.com"
+                            data-testid="input-cta-url"
+                          />
+                          <p className="text-xs text-muted-foreground">
+                            Where should visitors go when they click the CTA button?
+                          </p>
+                        </div>
+
+                        <div className="space-y-2">
+                          <Label>CTA Button Text</Label>
+                          <Input
+                            value={wall.ctaText || "Shop Now"}
+                            onChange={(e) => updateWallMutation.mutate({ ctaText: e.target.value })}
+                            placeholder="Shop Now"
+                            data-testid="input-cta-text"
+                          />
+                        </div>
+
+                        {wall.ctaUrl && (
+                          <div className="p-3 bg-blue-500/10 border border-blue-500/20 rounded-lg">
+                            <p className="text-sm text-blue-400 flex items-center gap-2">
+                              <Check className="w-4 h-4" />
+                              CTA button will appear on your ProofWall embed
+                            </p>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Conversion Tracking Snippet */}
+                      <div className="space-y-4 pt-6 border-t">
+                        <div>
+                          <h3 className="font-semibold text-lg mb-2">📋 Conversion Tracking Snippet</h3>
+                          <p className="text-sm text-muted-foreground mb-4">
+                            Add this code to your order confirmation / thank-you page to track conversions
+                          </p>
+                        </div>
+
+                        <div className="relative">
+                          <Textarea
+                            readOnly
+                            value={`<!-- ProofWall Conversion Tracking -->
+<script>
+  (function() {
+    try {
+      // Read attribution session from localStorage
+      const sessionData = localStorage.getItem('proofwall_session');
+      if (!sessionData) return;
+      
+      // Parse session data with error handling
+      let session;
+      try {
+        session = JSON.parse(sessionData);
+      } catch (parseError) {
+        console.warn('ProofWall: Invalid session data, clearing');
+        localStorage.removeItem('proofwall_session');
+        return;
+      }
+      
+      // Validate required session fields
+      if (!session.token || !session.expiresAt) {
+        console.warn('ProofWall: Incomplete session data, clearing');
+        localStorage.removeItem('proofwall_session');
+        return;
+      }
+      
+      // Check if session is still valid (24h window)
+      if (new Date(session.expiresAt) < new Date()) {
+        localStorage.removeItem('proofwall_session');
+        return;
+      }
+      
+      // CUSTOMIZE: Replace with your actual order data
+      const orderData = {
+        orderId: 'ORDER_12345',           // Your unique order ID
+        subtotalCents: 9999,               // Order total in cents (e.g., $99.99 = 9999)
+        currency: 'USD'                    // Currency code
+      };
+      
+      // Track conversion (keep session on failure for retry)
+      fetch('${window.location.origin}/api/attribution/conversion', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionToken: session.token,
+          orderId: orderData.orderId,
+          subtotalCents: orderData.subtotalCents,
+          currency: orderData.currency
+        })
+      }).then(function(response) {
+        if (response.ok) {
+          // Clear session only after successful conversion
+          localStorage.removeItem('proofwall_session');
+        } else {
+          console.warn('ProofWall: Server error', response.status);
+        }
+      }).catch(function(err) {
+        // Network error - keep session for retry on page reload
+        console.error('ProofWall tracking error:', err);
+      });
+    } catch (err) {
+      console.error('ProofWall conversion tracking error:', err);
+    }
+  })();
+</script>`}
+                            className="font-mono text-xs h-64 resize-none"
+                            data-testid="textarea-conversion-snippet"
+                          />
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="absolute top-2 right-2"
+                            onClick={() => {
+                              navigator.clipboard.writeText(
+                                document.querySelector('[data-testid="textarea-conversion-snippet"]')?.value || ""
+                              );
+                              toast({ title: "Snippet copied to clipboard!" });
+                            }}
+                            data-testid="button-copy-snippet"
+                          >
+                            <Copy className="w-4 h-4 mr-2" />
+                            Copy
+                          </Button>
+                        </div>
+
+                        <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-lg p-4 space-y-2">
+                          <p className="text-sm font-medium text-yellow-400">⚠️ Important Setup Notes:</p>
+                          <ul className="text-xs text-muted-foreground space-y-1 list-disc list-inside">
+                            <li>Replace <code className="bg-muted px-1 rounded">ORDER_12345</code> with your actual order ID</li>
+                            <li>Set <code className="bg-muted px-1 rounded">subtotalCents</code> to the order total in cents</li>
+                            <li>This snippet must be on the order confirmation page (after payment)</li>
+                            <li>Only conversions within 24 hours of clicking your CTA will be tracked</li>
+                          </ul>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+            )}
+
             {/* Wall Preview */}
             {wall && (
               <Card>
