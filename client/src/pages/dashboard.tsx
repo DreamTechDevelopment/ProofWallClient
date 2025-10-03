@@ -1,54 +1,162 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation } from "wouter";
+import { useLocation } from "wouter";
+import { useAuth } from "@/hooks/use-auth";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { useAuth } from "@/hooks/use-auth";
-import { authenticatedRequest } from "@/lib/auth";
-import { useQuery } from "@tanstack/react-query";
-import { Shield, TrendingUp, Users, CheckCircle, Database, Bell, ChevronDown, Key, FileText, ExternalLink } from "lucide-react";
-import { WalletModal } from "@/components/wallet-modal";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { 
+  LayoutGrid, 
+  FileText, 
+  CreditCard, 
+  Settings, 
+  ChevronDown, 
+  Plus, 
+  Copy, 
+  Check, 
+  Edit2, 
+  Trash2, 
+  ExternalLink,
+  Layout,
+  Crown,
+  Zap,
+  Code,
+  Sparkles,
+  ImagePlus
+} from "lucide-react";
+import type { Wall, Post } from "@shared/schema";
 
-interface DashboardStats {
-  apiCalls: number;
-  activeSessions: number;
-  successRate: string;
-  dataUsage: string;
-}
-
-interface ActivityItem {
-  id: string;
-  endpoint: string;
-  method: string;
-  status: number;
-  timestamp: string;
-  duration?: number;
+interface WallWithPosts extends Wall {
+  posts: Post[];
 }
 
 export default function DashboardPage() {
   const { user, logout, isAuthenticated } = useAuth();
   const [, navigate] = useLocation();
-  const [showWalletModal, setShowWalletModal] = useState(false);
+  const { toast } = useToast();
+  const [activeTab, setActiveTab] = useState("wall");
+  
+  // Modal states
+  const [showEmbedModal, setShowEmbedModal] = useState(false);
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [showPostLimitModal, setShowPostLimitModal] = useState(false);
+  const [showLayoutLockedModal, setShowLayoutLockedModal] = useState(false);
+  const [showAddPostModal, setShowAddPostModal] = useState(false);
+  const [showEditPostModal, setShowEditPostModal] = useState(false);
+  const [showDeleteWallModal, setShowDeleteWallModal] = useState(false);
+  
+  // Form states
+  const [editingPost, setEditingPost] = useState<Post | null>(null);
+  const [copiedEmbed, setCopiedEmbed] = useState(false);
+  const [newSlug, setNewSlug] = useState("");
+  
+  // New post form
+  const [newPost, setNewPost] = useState({
+    content: "",
+    author: "",
+    source: "twitter",
+    imageUrl: "",
+    sourceUrl: "",
+    productTag: ""
+  });
 
-  // Redirect if not authenticated
   useEffect(() => {
     if (!isAuthenticated) {
       navigate("/login");
     }
   }, [isAuthenticated, navigate]);
 
-  // Fetch dashboard stats
-  const { data: stats, isLoading: statsLoading } = useQuery<DashboardStats>({
-    queryKey: ["/api/dashboard/stats"],
+  // Fetch user's wall
+  const { data: wall, isLoading: wallLoading } = useQuery<WallWithPosts>({
+    queryKey: ["/api/walls/my-wall"],
     enabled: isAuthenticated,
   });
 
-  // Fetch recent activity
-  const { data: activityData, isLoading: activityLoading } = useQuery<{ activity: ActivityItem[] }>({
-    queryKey: ["/api/dashboard/activity"],
+  // Fetch user's posts
+  const { data: postsData, isLoading: postsLoading } = useQuery<{ posts: Post[] }>({
+    queryKey: ["/api/posts"],
     enabled: isAuthenticated,
+  });
+
+  // Update wall mutation
+  const updateWallMutation = useMutation({
+    mutationFn: async (updates: Partial<Wall>) => {
+      if (!wall) return;
+      const res = await apiRequest("PATCH", `/api/walls/${wall.id}`, updates);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/walls/my-wall"] });
+      toast({ title: "Wall updated successfully!" });
+    },
+    onError: () => {
+      toast({ title: "Failed to update wall", variant: "destructive" });
+    },
+  });
+
+  // Add post mutation
+  const addPostMutation = useMutation({
+    mutationFn: async (postData: typeof newPost) => {
+      const res = await apiRequest("POST", "/api/posts", postData);
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.message || "Failed to add post");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/posts"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/walls/my-wall"] });
+      setShowAddPostModal(false);
+      setNewPost({
+        content: "",
+        author: "",
+        source: "twitter",
+        imageUrl: "",
+        sourceUrl: "",
+        productTag: ""
+      });
+      toast({ title: "Post added successfully!" });
+    },
+    onError: (error: Error) => {
+      toast({ title: error.message, variant: "destructive" });
+    },
+  });
+
+  // Frontend enforcement: Check post limit before opening add post modal
+  const handleAddPostClick = () => {
+    if (currentPostCount >= limits.posts) {
+      setShowPostLimitModal(true);
+      return;
+    }
+    setShowAddPostModal(true);
+  };
+
+  // Delete post mutation
+  const deletePostMutation = useMutation({
+    mutationFn: async (postId: string) => {
+      const res = await apiRequest("DELETE", `/api/posts/${postId}`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/posts"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/walls/my-wall"] });
+      toast({ title: "Post deleted successfully!" });
+    },
+    onError: () => {
+      toast({ title: "Failed to delete post", variant: "destructive" });
+    },
   });
 
   const handleLogout = async () => {
@@ -56,92 +164,95 @@ export default function DashboardPage() {
     navigate("/login");
   };
 
-  const getStatusBadge = (status: number) => {
-    if (status >= 200 && status < 300) {
-      return <Badge variant="secondary" className="bg-chart-3/10 text-chart-3">200 OK</Badge>;
-    } else if (status >= 400 && status < 500) {
-      return <Badge variant="secondary" className="bg-yellow-500/10 text-yellow-600">{status}</Badge>;
-    } else if (status >= 500) {
-      return <Badge variant="destructive">{status}</Badge>;
+  const handleLayoutChange = (layout: string) => {
+    const userPlan = user?.plan || "free";
+    if (userPlan === "free" && layout !== "grid") {
+      setShowLayoutLockedModal(true);
+      return;
     }
-    return <Badge variant="secondary">{status}</Badge>;
+    updateWallMutation.mutate({ layout });
   };
 
-  const getMethodColor = (method: string) => {
-    switch (method) {
-      case "GET": return "bg-chart-3/10 text-chart-3";
-      case "POST": return "bg-primary/10 text-primary";
-      case "PUT": return "bg-chart-4/10 text-chart-4";
-      case "DELETE": return "bg-destructive/10 text-destructive";
-      default: return "bg-muted text-muted-foreground";
-    }
+  const copyEmbedCode = (code: string) => {
+    navigator.clipboard.writeText(code);
+    setCopiedEmbed(true);
+    setTimeout(() => setCopiedEmbed(false), 2000);
   };
+
+  const getPlanBadge = (plan: string) => {
+    const colors = {
+      free: "bg-gray-500/10 text-gray-600 dark:text-gray-400",
+      creator: "bg-blue-500/10 text-blue-600 dark:text-blue-400",
+      pro: "bg-purple-500/10 text-purple-600 dark:text-purple-400"
+    };
+    return colors[plan as keyof typeof colors] || colors.free;
+  };
+
+  const getPlanLimits = () => {
+    const limits = {
+      free: { walls: 1, posts: 5 },
+      creator: { walls: Infinity, posts: 100 },
+      pro: { walls: Infinity, posts: Infinity }
+    };
+    const plan = (user?.plan || "free") as keyof typeof limits;
+    return limits[plan] || limits.free;
+  };
+
+  const currentPostCount = postsData?.posts?.length || 0;
+  const limits = getPlanLimits();
 
   if (!isAuthenticated || !user) {
     return null;
   }
 
+  const scriptEmbed = wall ? `<script src="${window.location.origin}/embed.js?slug=${wall.slug}"></script>` : "";
+  const iframeEmbed = wall ? `<iframe src="${window.location.origin}/embed/${wall.slug}" width="100%" height="600px" frameborder="0"></iframe>` : "";
+
   return (
     <div className="min-h-screen bg-background">
-      {/* Navigation Header */}
-      <header className="bg-card border-b border-border sticky top-0 z-50">
+      {/* Header */}
+      <header className="bg-card border-b border-border sticky top-0 z-50 backdrop-blur-sm bg-opacity-95">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16">
-            <div className="flex items-center gap-8">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-primary text-primary-foreground flex items-center justify-center">
-                  <Shield className="w-5 h-5" />
-                </div>
-                <span className="text-xl font-bold text-foreground">ProofWall</span>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center">
+                <LayoutGrid className="w-5 h-5 text-white" />
               </div>
-              <nav className="hidden md:flex items-center gap-6">
-                <Link href="/dashboard" className="text-foreground font-medium border-b-2 border-primary pb-1">
-                  Dashboard
-                </Link>
-                <Link href="/profile" className="text-muted-foreground hover:text-foreground transition-colors">
-                  Profile
-                </Link>
-                {user.isAdmin && (
-                  <Link href="/audit" className="text-muted-foreground hover:text-foreground transition-colors">
-                    Audit Logs
-                  </Link>
-                )}
-              </nav>
+              <span className="text-xl font-bold bg-gradient-to-r from-blue-500 to-purple-600 bg-clip-text text-transparent">
+                ProofWall
+              </span>
+              <Badge className={`ml-3 ${getPlanBadge(user.plan || "free")}`} data-testid="badge-plan">
+                {(user.plan || "free").toUpperCase()}
+              </Badge>
             </div>
             <div className="flex items-center gap-4">
-              <Button variant="ghost" size="sm" className="relative" data-testid="button-notifications">
-                <Bell className="w-5 h-5" />
-                <span className="absolute top-1 right-1 w-2 h-2 bg-destructive rounded-full"></span>
-              </Button>
+              {(user.plan || "free") === "free" && (
+                <Button 
+                  onClick={() => setShowUpgradeModal(true)}
+                  className="bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700"
+                  data-testid="button-upgrade"
+                >
+                  <Crown className="w-4 h-4 mr-2" />
+                  Upgrade
+                </Button>
+              )}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" className="flex items-center gap-2 hover:bg-muted" data-testid="button-user-menu">
+                  <Button variant="ghost" className="flex items-center gap-2" data-testid="button-user-menu">
                     <Avatar className="w-8 h-8">
-                      <AvatarFallback className="bg-gradient-to-br from-primary to-accent text-primary-foreground font-medium">
-                        {user.name?.split(' ').map(n => n[0]).join('') || user.email[0].toUpperCase()}
+                      <AvatarFallback className="bg-gradient-to-br from-blue-500 to-purple-600 text-white font-medium">
+                        {user.name?.split(' ').map(n => n[0]).join('').toUpperCase() || user.email[0].toUpperCase()}
                       </AvatarFallback>
                     </Avatar>
-                    <ChevronDown className="w-4 h-4 text-muted-foreground" />
+                    <ChevronDown className="w-4 h-4" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
                   <div className="px-3 py-2 border-b">
-                    <p className="font-medium text-foreground" data-testid="text-user-name">{user.name}</p>
+                    <p className="font-medium" data-testid="text-user-name">{user.name}</p>
                     <p className="text-sm text-muted-foreground" data-testid="text-user-email">{user.email}</p>
                   </div>
-                  <DropdownMenuItem asChild>
-                    <Link href="/profile" className="cursor-pointer">
-                      <Users className="w-4 h-4 mr-2" />
-                      Profile
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem>
-                    <i className="fas fa-cog w-4 mr-2"></i>
-                    Settings
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={handleLogout} className="text-destructive focus:text-destructive" data-testid="button-logout">
-                    <i className="fas fa-sign-out-alt w-4 mr-2"></i>
                     Sign Out
                   </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -153,250 +264,751 @@ export default function DashboardPage() {
 
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Page Header */}
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-foreground mb-2">Dashboard</h1>
-          <p className="text-muted-foreground">Welcome back! Here's an overview of your ProofWall account.</p>
-        </div>
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+          <TabsList className="grid w-full grid-cols-4 lg:w-[600px]">
+            <TabsTrigger value="wall" className="gap-2" data-testid="tab-my-wall">
+              <LayoutGrid className="w-4 h-4" />
+              My Wall
+            </TabsTrigger>
+            <TabsTrigger value="posts" className="gap-2" data-testid="tab-my-posts">
+              <FileText className="w-4 h-4" />
+              My Posts
+            </TabsTrigger>
+            <TabsTrigger value="billing" className="gap-2" data-testid="tab-billing">
+              <CreditCard className="w-4 h-4" />
+              Billing
+            </TabsTrigger>
+            <TabsTrigger value="settings" className="gap-2" data-testid="tab-settings">
+              <Settings className="w-4 h-4" />
+              Settings
+            </TabsTrigger>
+          </TabsList>
 
-        {/* Stats Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-          {/* API Calls Card */}
-          <Card className="hover:shadow-lg transition-all">
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-12 h-12 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                  <TrendingUp className="w-6 h-6" />
-                </div>
-                <Badge variant="secondary" className="bg-chart-3/10 text-chart-3">+12%</Badge>
-              </div>
-              <p className="text-muted-foreground text-sm mb-1">API Calls</p>
-              {statsLoading ? (
-                <div className="h-8 bg-muted rounded animate-pulse"></div>
-              ) : (
-                <p className="text-3xl font-bold text-foreground" data-testid="text-api-calls">
-                  {stats?.apiCalls?.toLocaleString() || "0"}
-                </p>
-              )}
-              <p className="text-xs text-muted-foreground mt-2">Last 30 days</p>
-            </CardContent>
-          </Card>
-
-          {/* Active Sessions Card */}
-          <Card className="hover:shadow-lg transition-all">
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-12 h-12 rounded-lg bg-chart-3/10 text-chart-3 flex items-center justify-center">
-                  <Users className="w-6 h-6" />
-                </div>
-                <Badge variant="secondary" className="bg-chart-3/10 text-chart-3">Active</Badge>
-              </div>
-              <p className="text-muted-foreground text-sm mb-1">Active Sessions</p>
-              {statsLoading ? (
-                <div className="h-8 bg-muted rounded animate-pulse"></div>
-              ) : (
-                <p className="text-3xl font-bold text-foreground" data-testid="text-active-sessions">
-                  {stats?.activeSessions || "0"}
-                </p>
-              )}
-              <p className="text-xs text-muted-foreground mt-2">Across devices</p>
-            </CardContent>
-          </Card>
-
-          {/* Success Rate Card */}
-          <Card className="hover:shadow-lg transition-all">
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-12 h-12 rounded-lg bg-accent/10 text-accent flex items-center justify-center">
-                  <CheckCircle className="w-6 h-6" />
-                </div>
-                <Badge variant="secondary" className="bg-chart-3/10 text-chart-3">Excellent</Badge>
-              </div>
-              <p className="text-muted-foreground text-sm mb-1">Success Rate</p>
-              {statsLoading ? (
-                <div className="h-8 bg-muted rounded animate-pulse"></div>
-              ) : (
-                <p className="text-3xl font-bold text-foreground" data-testid="text-success-rate">
-                  {stats?.successRate || "0%"}
-                </p>
-              )}
-              <p className="text-xs text-muted-foreground mt-2">API response rate</p>
-            </CardContent>
-          </Card>
-
-          {/* Data Usage Card */}
-          <Card className="hover:shadow-lg transition-all">
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-12 h-12 rounded-lg bg-chart-4/10 text-chart-4 flex items-center justify-center">
-                  <Database className="w-6 h-6" />
-                </div>
-                <Badge variant="secondary" className="bg-yellow-500/10 text-yellow-600">78%</Badge>
-              </div>
-              <p className="text-muted-foreground text-sm mb-1">Data Usage</p>
-              {statsLoading ? (
-                <div className="h-8 bg-muted rounded animate-pulse"></div>
-              ) : (
-                <p className="text-3xl font-bold text-foreground" data-testid="text-data-usage">
-                  {stats?.dataUsage || "0 GB"}
-                </p>
-              )}
-              <p className="text-xs text-muted-foreground mt-2">of 10 GB limit</p>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Two Column Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Recent Activity */}
-          <div className="lg:col-span-2">
+          {/* My Wall Tab */}
+          <TabsContent value="wall" className="space-y-6">
             <Card>
               <CardHeader>
                 <div className="flex items-center justify-between">
-                  <CardTitle>Recent API Activity</CardTitle>
-                  <Button variant="ghost" size="sm" className="text-primary hover:text-primary/80">
-                    View All
+                  <div>
+                    <CardTitle className="text-2xl">Wall Settings</CardTitle>
+                    <p className="text-muted-foreground mt-1">
+                      Customize your ProofWall appearance and embed it on your site
+                    </p>
+                  </div>
+                  <Button 
+                    onClick={() => setShowEmbedModal(true)}
+                    className="gap-2"
+                    data-testid="button-get-embed-code"
+                  >
+                    <Code className="w-4 h-4" />
+                    Get Embed Code
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                {wallLoading ? (
+                  <div className="space-y-4">
+                    <div className="h-10 bg-muted rounded animate-pulse" />
+                    <div className="h-10 bg-muted rounded animate-pulse" />
+                  </div>
+                ) : wall ? (
+                  <>
+                    <div className="space-y-2">
+                      <Label>Wall Title</Label>
+                      <Input
+                        value={wall.title}
+                        onChange={(e) => updateWallMutation.mutate({ title: e.target.value })}
+                        placeholder="My ProofWall"
+                        data-testid="input-wall-title"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label>Public URL</Label>
+                      <div className="flex gap-2">
+                        <Input
+                          value={`${window.location.origin}/embed/${wall.slug}`}
+                          readOnly
+                          className="font-mono text-sm"
+                          data-testid="input-wall-url"
+                        />
+                        <Button
+                          variant="outline"
+                          size="icon"
+                          onClick={() => window.open(`/embed/${wall.slug}`, "_blank")}
+                          data-testid="button-preview-wall"
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label>Theme</Label>
+                      <Select
+                        value={wall.theme}
+                        onValueChange={(theme) => updateWallMutation.mutate({ theme })}
+                      >
+                        <SelectTrigger data-testid="select-theme">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="light">Light</SelectItem>
+                          <SelectItem value="dark">Dark</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <Label>Layout</Label>
+                        {(user.plan || "free") === "free" && (
+                          <Badge variant="secondary" className="text-xs">
+                            <Crown className="w-3 h-3 mr-1" />
+                            Upgrade to unlock
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-3 gap-3">
+                        <Button
+                          variant={wall.layout === "grid" ? "default" : "outline"}
+                          className="flex-col h-auto py-4"
+                          onClick={() => handleLayoutChange("grid")}
+                          data-testid="button-layout-grid"
+                        >
+                          <LayoutGrid className="w-6 h-6 mb-2" />
+                          <span className="text-sm">Grid</span>
+                        </Button>
+                        <Button
+                          variant={wall.layout === "masonry" ? "default" : "outline"}
+                          className="flex-col h-auto py-4"
+                          onClick={() => handleLayoutChange("masonry")}
+                          data-testid="button-layout-masonry"
+                        >
+                          <Layout className="w-6 h-6 mb-2" />
+                          <span className="text-sm">Masonry</span>
+                          {(user.plan || "free") === "free" && (
+                            <span className="text-xs text-muted-foreground mt-1">🔒</span>
+                          )}
+                        </Button>
+                        <Button
+                          variant={wall.layout === "list" ? "default" : "outline"}
+                          className="flex-col h-auto py-4"
+                          onClick={() => handleLayoutChange("list")}
+                          data-testid="button-layout-list"
+                        >
+                          <FileText className="w-6 h-6 mb-2" />
+                          <span className="text-sm">List</span>
+                          {(user.plan || "free") === "free" && (
+                            <span className="text-xs text-muted-foreground mt-1">🔒</span>
+                          )}
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between p-4 bg-muted rounded-lg">
+                      <div className="space-y-0.5">
+                        <Label>Published</Label>
+                        <p className="text-sm text-muted-foreground">Make your wall visible to the public</p>
+                      </div>
+                      <Switch
+                        checked={wall.isPublished}
+                        onCheckedChange={(isPublished) => updateWallMutation.mutate({ isPublished })}
+                        data-testid="switch-published"
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-center text-muted-foreground py-8">No wall found</p>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Wall Preview */}
+            {wall && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Preview</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {wall.posts?.slice(0, 6).map((post) => (
+                      <div key={post.id} className="bg-muted rounded-lg p-4 space-y-3" data-testid={`preview-post-${post.id}`}>
+                        {post.imageUrl && (
+                          <img src={post.imageUrl} alt="" className="w-full h-40 object-cover rounded" />
+                        )}
+                        <p className="text-sm">{post.content}</p>
+                        <div className="flex items-center justify-between text-xs text-muted-foreground">
+                          <span>@{post.author}</span>
+                          <Badge variant="secondary">{post.source}</Badge>
+                        </div>
+                      </div>
+                    ))}
+                    {(!wall.posts || wall.posts.length === 0) && (
+                      <div className="col-span-full text-center py-12 text-muted-foreground">
+                        <FileText className="w-12 h-12 mx-auto mb-3 opacity-50" />
+                        <p>No posts yet. Add your first post to get started!</p>
+                      </div>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+          </TabsContent>
+
+          {/* My Posts Tab */}
+          <TabsContent value="posts" className="space-y-6">
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <CardTitle className="text-2xl">My Posts</CardTitle>
+                    <p className="text-muted-foreground mt-1">
+                      {currentPostCount} of {limits.posts === Infinity ? "unlimited" : limits.posts} posts used
+                    </p>
+                  </div>
+                  <Button 
+                    onClick={handleAddPostClick}
+                    className="gap-2"
+                    data-testid="button-add-post"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Add Post
                   </Button>
                 </div>
               </CardHeader>
               <CardContent>
-                {activityLoading ? (
+                {postsLoading ? (
                   <div className="space-y-4">
-                    {Array.from({ length: 4 }).map((_, i) => (
-                      <div key={i} className="flex items-center gap-4 p-4 bg-background rounded-lg border">
-                        <div className="w-10 h-10 bg-muted rounded-lg animate-pulse"></div>
-                        <div className="flex-1">
-                          <div className="h-4 bg-muted rounded animate-pulse mb-2"></div>
-                          <div className="h-3 bg-muted rounded animate-pulse w-24"></div>
+                    {Array.from({ length: 3 }).map((_, i) => (
+                      <div key={i} className="h-24 bg-muted rounded animate-pulse" />
+                    ))}
+                  </div>
+                ) : postsData?.posts && postsData.posts.length > 0 ? (
+                  <div className="space-y-4">
+                    {postsData.posts.map((post) => (
+                      <div key={post.id} className="flex gap-4 p-4 bg-muted rounded-lg" data-testid={`post-${post.id}`}>
+                        {post.imageUrl && (
+                          <img src={post.imageUrl} alt="" className="w-20 h-20 object-cover rounded flex-shrink-0" />
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-start justify-between gap-2 mb-2">
+                            <div>
+                              <p className="font-medium">@{post.author}</p>
+                              <Badge variant="secondary" className="text-xs mt-1">{post.source}</Badge>
+                            </div>
+                            <div className="flex gap-2">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => {
+                                  setEditingPost(post);
+                                  setShowEditPostModal(true);
+                                }}
+                                data-testid={`button-edit-${post.id}`}
+                              >
+                                <Edit2 className="w-4 h-4" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => deletePostMutation.mutate(post.id)}
+                                data-testid={`button-delete-${post.id}`}
+                              >
+                                <Trash2 className="w-4 h-4 text-destructive" />
+                              </Button>
+                            </div>
+                          </div>
+                          <p className="text-sm text-muted-foreground">{post.content}</p>
                         </div>
-                        <div className="w-16 h-6 bg-muted rounded animate-pulse"></div>
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <div className="space-y-4">
-                    {activityData?.activity?.map((activity) => (
-                      <div
-                        key={activity.id}
-                        className="flex items-start gap-4 p-4 bg-background rounded-lg border border-border hover:border-primary/50 transition-all"
-                        data-testid={`activity-${activity.id}`}
-                      >
-                        <div className="flex-shrink-0">
-                          <div className="w-10 h-10 rounded-lg bg-chart-3/10 text-chart-3 flex items-center justify-center">
-                            {activity.status >= 200 && activity.status < 300 ? (
-                              <CheckCircle className="w-5 h-5" />
-                            ) : (
-                              <i className="fas fa-exclamation-triangle"></i>
-                            )}
-                          </div>
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 mb-1">
-                            <Badge variant="secondary" className={`text-xs font-mono ${getMethodColor(activity.method)}`}>
-                              {activity.method}
-                            </Badge>
-                            <p className="font-medium text-foreground font-mono text-sm" data-testid={`text-endpoint-${activity.id}`}>
-                              {activity.endpoint}
-                            </p>
-                          </div>
-                          <p className="text-sm text-muted-foreground" data-testid={`text-timestamp-${activity.id}`}>
-                            {new Date(activity.timestamp).toLocaleString()}
-                          </p>
-                        </div>
-                        <div className="flex-shrink-0">
-                          {getStatusBadge(activity.status)}
-                        </div>
-                      </div>
-                    )) || (
-                      <div className="text-center py-8 text-muted-foreground">
-                        <i className="fas fa-chart-line text-2xl mb-2 block"></i>
-                        <p>No recent activity</p>
-                      </div>
-                    )}
+                  <div className="text-center py-12 text-muted-foreground">
+                    <FileText className="w-12 h-12 mx-auto mb-3 opacity-50" />
+                    <p className="mb-4">No posts yet</p>
+                    <Button onClick={handleAddPostClick} data-testid="button-add-first-post">
+                      <Plus className="w-4 h-4 mr-2" />
+                      Add Your First Post
+                    </Button>
                   </div>
                 )}
               </CardContent>
             </Card>
-          </div>
+          </TabsContent>
 
-          {/* Quick Actions & API Status */}
-          <div className="space-y-6">
-            {/* Quick Actions Card */}
+          {/* Billing Tab */}
+          <TabsContent value="billing" className="space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {/* Free Plan */}
+              <Card className={user.plan === "free" ? "border-2 border-primary" : ""}>
+                <CardHeader>
+                  <CardTitle>Free</CardTitle>
+                  <div className="text-3xl font-bold">$0<span className="text-lg font-normal text-muted-foreground">/mo</span></div>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <ul className="space-y-2 text-sm">
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-green-500" />
+                      1 wall
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-green-500" />
+                      Up to 5 posts
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-green-500" />
+                      Grid layout only
+                    </li>
+                    <li className="flex items-center gap-2 text-muted-foreground">
+                      ProofWall branding
+                    </li>
+                  </ul>
+                  {(user.plan || "free") === "free" && (
+                    <Badge className="w-full justify-center">Current Plan</Badge>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Creator Plan */}
+              <Card className={user.plan === "creator" ? "border-2 border-primary" : ""}>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    Creator
+                    <Badge className="bg-blue-500/10 text-blue-600">Popular</Badge>
+                  </CardTitle>
+                  <div className="text-3xl font-bold">$9<span className="text-lg font-normal text-muted-foreground">/mo</span></div>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <ul className="space-y-2 text-sm">
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-green-500" />
+                      Unlimited walls
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-green-500" />
+                      Up to 100 posts
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-green-500" />
+                      All layout options
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-green-500" />
+                      No ProofWall branding
+                    </li>
+                  </ul>
+                  {(user.plan || "free") === "creator" ? (
+                    <Badge className="w-full justify-center">Current Plan</Badge>
+                  ) : (
+                    <Button className="w-full" data-testid="button-upgrade-creator">
+                      Upgrade to Creator
+                    </Button>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Pro Plan */}
+              <Card className={user.plan === "pro" ? "border-2 border-primary" : ""}>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    Pro
+                    <Crown className="w-4 h-4 text-purple-500" />
+                  </CardTitle>
+                  <div className="text-3xl font-bold">$29<span className="text-lg font-normal text-muted-foreground">/mo</span></div>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <ul className="space-y-2 text-sm">
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-green-500" />
+                      Everything in Creator
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-green-500" />
+                      Unlimited posts
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-green-500" />
+                      Analytics dashboard
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-green-500" />
+                      Custom domain
+                    </li>
+                  </ul>
+                  {(user.plan || "free") === "pro" ? (
+                    <Badge className="w-full justify-center">Current Plan</Badge>
+                  ) : (
+                    <Button className="w-full bg-gradient-to-r from-blue-500 to-purple-600" data-testid="button-upgrade-pro">
+                      Upgrade to Pro
+                    </Button>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          </TabsContent>
+
+          {/* Settings Tab */}
+          <TabsContent value="settings" className="space-y-6">
             <Card>
               <CardHeader>
-                <CardTitle>Quick Actions</CardTitle>
+                <CardTitle>Wall Settings</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-3">
-                <Button className="w-full justify-center gap-2" data-testid="button-generate-api-key">
-                  <Key className="w-4 h-4" />
-                  Generate API Key
-                </Button>
-                <Button variant="secondary" className="w-full justify-center gap-2" data-testid="button-view-docs">
-                  <FileText className="w-4 h-4" />
-                  View Documentation
-                </Button>
-                <Button
-                  variant="secondary"
-                  className="w-full justify-center gap-2"
-                  onClick={() => setShowWalletModal(true)}
-                  data-testid="button-connect-wallet-dashboard"
-                >
-                  <i className="fab fa-ethereum"></i>
-                  Connect Wallet
-                </Button>
-              </CardContent>
-            </Card>
+              <CardContent className="space-y-6">
+                <div className="space-y-2">
+                  <Label>Change Wall Slug</Label>
+                  <p className="text-sm text-muted-foreground">
+                    Your current slug: <code className="bg-muted px-2 py-1 rounded">{wall?.slug}</code>
+                  </p>
+                  <div className="flex gap-2">
+                    <Input
+                      placeholder="new-slug"
+                      value={newSlug}
+                      onChange={(e) => setNewSlug(e.target.value)}
+                      data-testid="input-new-slug"
+                    />
+                    <Button 
+                      onClick={() => {
+                        if (newSlug && wall) {
+                          updateWallMutation.mutate({ slug: newSlug });
+                          setNewSlug("");
+                        }
+                      }}
+                      data-testid="button-update-slug"
+                    >
+                      Update
+                    </Button>
+                  </div>
+                </div>
 
-            {/* API Status Card */}
-            <Card>
-              <CardHeader>
-                <CardTitle>API Status</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-2 h-2 bg-chart-3 rounded-full animate-pulse"></div>
-                    <span className="text-foreground">Authentication</span>
-                  </div>
-                  <Badge variant="secondary" className="bg-chart-3/10 text-chart-3">Operational</Badge>
+                <div className="border-t pt-6">
+                  <h3 className="text-lg font-semibold text-destructive mb-2">Danger Zone</h3>
+                  <p className="text-sm text-muted-foreground mb-4">
+                    Permanently delete your wall and all associated posts. This action cannot be undone.
+                  </p>
+                  <Button 
+                    variant="destructive" 
+                    onClick={() => setShowDeleteWallModal(true)}
+                    data-testid="button-delete-wall"
+                  >
+                    <Trash2 className="w-4 h-4 mr-2" />
+                    Delete Wall
+                  </Button>
                 </div>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-2 h-2 bg-chart-3 rounded-full animate-pulse"></div>
-                    <span className="text-foreground">Data API</span>
-                  </div>
-                  <Badge variant="secondary" className="bg-chart-3/10 text-chart-3">Operational</Badge>
-                </div>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-2 h-2 bg-chart-4 rounded-full"></div>
-                    <span className="text-foreground">Analytics</span>
-                  </div>
-                  <Badge variant="secondary" className="bg-yellow-500/10 text-yellow-600">Degraded</Badge>
-                </div>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-2 h-2 bg-chart-3 rounded-full animate-pulse"></div>
-                    <span className="text-foreground">Webhooks</span>
-                  </div>
-                  <Badge variant="secondary" className="bg-chart-3/10 text-chart-3">Operational</Badge>
-                </div>
-                <Button variant="link" className="w-full text-primary hover:text-primary/80 text-sm font-medium mt-4">
-                  View Status Page <ExternalLink className="w-3 h-3 ml-1" />
-                </Button>
               </CardContent>
             </Card>
-          </div>
-        </div>
+          </TabsContent>
+        </Tabs>
       </main>
 
-      <WalletModal
-        open={showWalletModal}
-        onOpenChange={setShowWalletModal}
-        onWalletConnected={() => {
-          // Handle successful wallet connection
-        }}
-      />
+      {/* Embed Code Modal */}
+      <Dialog open={showEmbedModal} onOpenChange={setShowEmbedModal}>
+        <DialogContent className="max-w-2xl" data-testid="modal-embed-code">
+          <DialogHeader>
+            <DialogTitle>Embed Your ProofWall</DialogTitle>
+            <DialogDescription>
+              Copy and paste this code into your website to display your ProofWall
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <Label className="mb-2 block">Script Embed (Recommended)</Label>
+              <div className="relative">
+                <pre className="bg-muted p-4 rounded text-sm overflow-x-auto font-mono">
+                  {scriptEmbed}
+                </pre>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="absolute top-2 right-2"
+                  onClick={() => copyEmbedCode(scriptEmbed)}
+                  data-testid="button-copy-script"
+                >
+                  {copiedEmbed ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                </Button>
+              </div>
+            </div>
+            <div>
+              <Label className="mb-2 block">iFrame Embed</Label>
+              <div className="relative">
+                <pre className="bg-muted p-4 rounded text-sm overflow-x-auto font-mono">
+                  {iframeEmbed}
+                </pre>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="absolute top-2 right-2"
+                  onClick={() => copyEmbedCode(iframeEmbed)}
+                  data-testid="button-copy-iframe"
+                >
+                  {copiedEmbed ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add Post Modal */}
+      <Dialog open={showAddPostModal} onOpenChange={setShowAddPostModal}>
+        <DialogContent data-testid="modal-add-post">
+          <DialogHeader>
+            <DialogTitle>Add New Post</DialogTitle>
+            <DialogDescription>
+              Add customer testimonial, review, or social post to your wall
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>Author / Username</Label>
+              <Input
+                placeholder="@johndoe"
+                value={newPost.author}
+                onChange={(e) => setNewPost({ ...newPost, author: e.target.value })}
+                data-testid="input-post-author"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Content</Label>
+              <Textarea
+                placeholder="This product is amazing! Highly recommend..."
+                value={newPost.content}
+                onChange={(e) => setNewPost({ ...newPost, content: e.target.value })}
+                rows={4}
+                data-testid="input-post-content"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Source Platform</Label>
+              <Select
+                value={newPost.source}
+                onValueChange={(source) => setNewPost({ ...newPost, source })}
+              >
+                <SelectTrigger data-testid="select-post-source">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="twitter">Twitter/X</SelectItem>
+                  <SelectItem value="instagram">Instagram</SelectItem>
+                  <SelectItem value="tiktok">TikTok</SelectItem>
+                  <SelectItem value="review">Review</SelectItem>
+                  <SelectItem value="testimonial">Testimonial</SelectItem>
+                  <SelectItem value="wallet">Wallet Connect</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Image URL (optional)</Label>
+              <Input
+                placeholder="https://example.com/image.jpg"
+                value={newPost.imageUrl}
+                onChange={(e) => setNewPost({ ...newPost, imageUrl: e.target.value })}
+                data-testid="input-post-image"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowAddPostModal(false)} data-testid="button-cancel-add">
+              Cancel
+            </Button>
+            <Button 
+              onClick={() => {
+                // Double-check limit before submitting (in case they bypassed the modal check)
+                if (currentPostCount >= limits.posts) {
+                  setShowAddPostModal(false);
+                  setShowPostLimitModal(true);
+                  return;
+                }
+                addPostMutation.mutate(newPost);
+              }}
+              disabled={!newPost.author || !newPost.content || addPostMutation.isPending}
+              data-testid="button-confirm-add"
+            >
+              {addPostMutation.isPending ? "Adding..." : "Add Post"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Post Limit Modal */}
+      <Dialog open={showPostLimitModal} onOpenChange={setShowPostLimitModal}>
+        <DialogContent data-testid="modal-post-limit">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Zap className="w-5 h-5 text-yellow-500" />
+              Post Limit Reached
+            </DialogTitle>
+            <DialogDescription>
+              You've reached your {limits.posts} post limit on the {(user.plan || "free").toUpperCase()} plan.
+              Upgrade to add more posts!
+            </DialogDescription>
+          </DialogHeader>
+          <div className="bg-muted p-4 rounded-lg space-y-2">
+            <p className="font-semibold">Upgrade to Creator ($9/mo) for:</p>
+            <ul className="space-y-1 text-sm ml-4">
+              <li>• Up to 100 posts</li>
+              <li>• Unlimited walls</li>
+              <li>• All layout options</li>
+              <li>• No branding</li>
+            </ul>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowPostLimitModal(false)}>
+              Cancel
+            </Button>
+            <Button 
+              onClick={() => {
+                setShowPostLimitModal(false);
+                setActiveTab("billing");
+              }}
+              className="bg-gradient-to-r from-blue-500 to-purple-600"
+              data-testid="button-upgrade-from-limit"
+            >
+              View Plans
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Layout Locked Modal */}
+      <Dialog open={showLayoutLockedModal} onOpenChange={setShowLayoutLockedModal}>
+        <DialogContent data-testid="modal-layout-locked">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Crown className="w-5 h-5 text-purple-500" />
+              Layout Locked
+            </DialogTitle>
+            <DialogDescription>
+              Advanced layouts are available on Creator and Pro plans
+            </DialogDescription>
+          </DialogHeader>
+          <div className="bg-muted p-4 rounded-lg">
+            <p className="font-semibold mb-2">Unlock with Creator ($9/mo):</p>
+            <ul className="space-y-1 text-sm ml-4">
+              <li>• Masonry grid layout</li>
+              <li>• Auto-scroll feed layout</li>
+              <li>• Floating sidebar widget</li>
+            </ul>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowLayoutLockedModal(false)}>
+              Cancel
+            </Button>
+            <Button 
+              onClick={() => {
+                setShowLayoutLockedModal(false);
+                setActiveTab("billing");
+              }}
+              data-testid="button-upgrade-from-layout"
+            >
+              Upgrade Now
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Upgrade Modal */}
+      <Dialog open={showUpgradeModal} onOpenChange={setShowUpgradeModal}>
+        <DialogContent className="max-w-3xl" data-testid="modal-upgrade">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-2xl">
+              <Sparkles className="w-6 h-6 text-yellow-500" />
+              Upgrade Your ProofWall
+            </DialogTitle>
+            <DialogDescription>
+              Choose the plan that's right for you
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="border-2 border-blue-500 rounded-lg p-6 space-y-4">
+              <div>
+                <h3 className="text-xl font-bold">Creator</h3>
+                <div className="text-3xl font-bold mt-2">$9<span className="text-lg font-normal text-muted-foreground">/mo</span></div>
+              </div>
+              <ul className="space-y-2 text-sm">
+                <li className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-green-500" />
+                  Unlimited walls
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-green-500" />
+                  Up to 100 posts
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-green-500" />
+                  All layouts
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-green-500" />
+                  No branding
+                </li>
+              </ul>
+              <Button className="w-full" data-testid="button-select-creator">
+                Select Creator
+              </Button>
+            </div>
+            <div className="border-2 border-purple-500 rounded-lg p-6 space-y-4 bg-gradient-to-br from-purple-500/5 to-blue-500/5">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xl font-bold">Pro</h3>
+                  <Crown className="w-5 h-5 text-purple-500" />
+                </div>
+                <div className="text-3xl font-bold mt-2">$29<span className="text-lg font-normal text-muted-foreground">/mo</span></div>
+              </div>
+              <ul className="space-y-2 text-sm">
+                <li className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-green-500" />
+                  Everything in Creator
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-green-500" />
+                  Unlimited posts
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-green-500" />
+                  Analytics
+                </li>
+                <li className="flex items-center gap-2">
+                  <Check className="w-4 h-4 text-green-500" />
+                  Custom domain
+                </li>
+              </ul>
+              <Button className="w-full bg-gradient-to-r from-blue-500 to-purple-600" data-testid="button-select-pro">
+                Select Pro
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Wall Modal */}
+      <Dialog open={showDeleteWallModal} onOpenChange={setShowDeleteWallModal}>
+        <DialogContent data-testid="modal-delete-wall">
+          <DialogHeader>
+            <DialogTitle className="text-destructive">Delete Wall?</DialogTitle>
+            <DialogDescription>
+              This will permanently delete your wall and all posts. This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowDeleteWallModal(false)}>
+              Cancel
+            </Button>
+            <Button 
+              variant="destructive" 
+              onClick={() => {
+                // Will implement this when user provides Stripe keys
+                toast({ title: "Feature coming soon", description: "Wall deletion will be enabled after Stripe integration" });
+                setShowDeleteWallModal(false);
+              }}
+              data-testid="button-confirm-delete-wall"
+            >
+              Delete Wall
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -7,16 +7,12 @@ import { AuthProvider } from "@/hooks/use-auth";
 import NotFound from "@/pages/not-found";
 import LoginPage from "@/pages/login";
 import DashboardPage from "@/pages/dashboard";
-import ProfilePage from "@/pages/profile";
-import AuditPage from "@/pages/audit";
 
 function Router() {
   return (
     <Switch>
       <Route path="/login" component={LoginPage} />
       <Route path="/dashboard" component={DashboardPage} />
-      <Route path="/profile" component={ProfilePage} />
-      <Route path="/audit" component={AuditPage} />
       <Route path="/" component={LoginPage} />
       {/* Fallback to 404 */}
       <Route component={NotFound} />
