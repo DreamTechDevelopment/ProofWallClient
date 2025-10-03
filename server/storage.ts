@@ -6,6 +6,8 @@ import {
   posts,
   wallPosts,
   engagementEvents,
+  attributionClicks,
+  attributedOrders,
   type User, 
   type InsertUser, 
   type Session, 
@@ -19,7 +21,11 @@ import {
   type WallPost,
   type InsertWallPost,
   type EngagementEvent,
-  type InsertEngagementEvent
+  type InsertEngagementEvent,
+  type AttributionClick,
+  type InsertAttributionClick,
+  type AttributedOrder,
+  type InsertAttributedOrder
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and, gte, count, sql } from "drizzle-orm";
@@ -67,6 +73,18 @@ export interface IStorage {
   removePostFromWall(wallId: string, postId: string): Promise<void>;
   getWallPosts(wallId: string): Promise<(WallPost & { post: Post })[]>;
   getPostCount(wallId: string): Promise<number>;
+
+  // Attribution methods
+  trackAttributionClick(click: InsertAttributionClick): Promise<AttributionClick>;
+  getLatestClick(sessionToken: string, wallId: string): Promise<AttributionClick | undefined>;
+  recordConversion(order: InsertAttributedOrder): Promise<AttributedOrder | null>;
+  getWallMetrics(wallId: string, startDate: Date, endDate: Date): Promise<{
+    totalClicks: number;
+    totalConversions: number;
+    totalRevenueCents: number;
+    conversionRate: number;
+  }>;
+  cleanupExpiredClicks(): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -376,6 +394,93 @@ export class DatabaseStorage implements IStorage {
       .from(wallPosts)
       .where(eq(wallPosts.wallId, wallId));
     return result?.count || 0;
+  }
+
+  // Attribution methods
+  async trackAttributionClick(click: InsertAttributionClick): Promise<AttributionClick> {
+    const [attributionClick] = await db
+      .insert(attributionClicks)
+      .values(click)
+      .returning();
+    return attributionClick;
+  }
+
+  async getLatestClick(sessionToken: string, wallId: string): Promise<AttributionClick | undefined> {
+    const [click] = await db
+      .select()
+      .from(attributionClicks)
+      .where(and(
+        eq(attributionClicks.sessionToken, sessionToken),
+        eq(attributionClicks.wallId, wallId),
+        gte(attributionClicks.expiresAt, new Date()) // Not expired
+      ))
+      .orderBy(desc(attributionClicks.clickedAt))
+      .limit(1);
+    return click || undefined;
+  }
+
+  async recordConversion(order: InsertAttributedOrder): Promise<AttributedOrder | null> {
+    try {
+      const [attributedOrder] = await db
+        .insert(attributedOrders)
+        .values(order)
+        .returning();
+      return attributedOrder;
+    } catch (error: any) {
+      // Unique constraint violation on orderId means already recorded
+      if (error.code === '23505') {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  async getWallMetrics(wallId: string, startDate: Date, endDate: Date): Promise<{
+    totalClicks: number;
+    totalConversions: number;
+    totalRevenueCents: number;
+    conversionRate: number;
+  }> {
+    // Get total clicks in date range
+    const [clicksResult] = await db
+      .select({ count: count() })
+      .from(attributionClicks)
+      .where(and(
+        eq(attributionClicks.wallId, wallId),
+        gte(attributionClicks.clickedAt, startDate),
+        gte(endDate, attributionClicks.clickedAt)
+      ));
+    const totalClicks = clicksResult?.count || 0;
+
+    // Get conversions and revenue in date range
+    const [conversionsResult] = await db
+      .select({
+        count: count(),
+        revenue: sql<number>`COALESCE(SUM(${attributedOrders.subtotalCents}), 0)`
+      })
+      .from(attributedOrders)
+      .where(and(
+        eq(attributedOrders.wallId, wallId),
+        gte(attributedOrders.purchasedAt, startDate),
+        gte(endDate, attributedOrders.purchasedAt)
+      ));
+
+    const totalConversions = conversionsResult?.count || 0;
+    const totalRevenueCents = Number(conversionsResult?.revenue) || 0;
+    const conversionRate = totalClicks > 0 ? (totalConversions / totalClicks) * 100 : 0;
+
+    return {
+      totalClicks,
+      totalConversions,
+      totalRevenueCents,
+      conversionRate,
+    };
+  }
+
+  async cleanupExpiredClicks(): Promise<void> {
+    await db
+      .delete(attributionClicks)
+      .where(sql`${attributionClicks.expiresAt} < NOW()`);
   }
 }
 
