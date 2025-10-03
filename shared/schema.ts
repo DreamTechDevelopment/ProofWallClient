@@ -104,6 +104,44 @@ export const engagementEvents = pgTable("engagement_events", {
   };
 });
 
+// Attribution clicks - track CTA clicks with session tokens
+export const attributionClicks = pgTable("attribution_clicks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  wallId: varchar("wall_id").references(() => walls.id, { onDelete: "cascade" }).notNull(),
+  sessionToken: text("session_token").notNull(),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  clickedAt: timestamp("clicked_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at").notNull(), // 24h from click
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => {
+  return {
+    wallIdIdx: index("idx_attribution_clicks_wall_id").on(table.wallId),
+    sessionTokenIdx: index("idx_attribution_clicks_session_token").on(table.sessionToken),
+    expiresAtIdx: index("idx_attribution_clicks_expires_at").on(table.expiresAt),
+  };
+});
+
+// Attributed orders - track conversions
+export const attributedOrders = pgTable("attributed_orders", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  orderId: text("order_id").notNull().unique(), // External order ID from merchant
+  wallId: varchar("wall_id").references(() => walls.id, { onDelete: "cascade" }).notNull(),
+  sessionToken: text("session_token").notNull(),
+  subtotalCents: integer("subtotal_cents").notNull(), // Store in cents to avoid float issues
+  currency: text("currency").notNull().default("USD"),
+  purchasedAt: timestamp("purchased_at").notNull(),
+  rawPayload: jsonb("raw_payload"), // Store original data for debugging
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => {
+  return {
+    wallIdIdx: index("idx_attributed_orders_wall_id").on(table.wallId),
+    sessionTokenIdx: index("idx_attributed_orders_session_token").on(table.sessionToken),
+    purchasedAtIdx: index("idx_attributed_orders_purchased_at").on(table.purchasedAt),
+    orderIdIdx: uniqueIndex("idx_attributed_orders_order_id").on(table.orderId),
+  };
+});
+
 // Relations
 export const usersRelations = relations(users, ({ many }) => ({
   sessions: many(sessions),
@@ -198,6 +236,31 @@ export const insertEngagementEventSchema = createInsertSchema(engagementEvents).
   createdAt: true,
 });
 
+export const insertAttributionClickSchema = createInsertSchema(attributionClicks).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertAttributedOrderSchema = createInsertSchema(attributedOrders).omit({
+  id: true,
+  createdAt: true,
+});
+
+// Attribution API schemas
+export const attributionClickRequestSchema = z.object({
+  wallSlug: z.string().min(1),
+  ctaUrl: z.string().url().optional(),
+});
+
+export const attributionConversionRequestSchema = z.object({
+  sessionToken: z.string().min(1),
+  wallSlug: z.string().min(1),
+  orderId: z.string().min(1),
+  subtotal: z.number().min(0),
+  currency: z.string().length(3).default("USD"),
+  purchasedAt: z.string().datetime().optional(),
+});
+
 // Types
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
@@ -213,6 +276,12 @@ export type WallPost = typeof wallPosts.$inferSelect;
 export type InsertWallPost = z.infer<typeof insertWallPostSchema>;
 export type EngagementEvent = typeof engagementEvents.$inferSelect;
 export type InsertEngagementEvent = z.infer<typeof insertEngagementEventSchema>;
+export type AttributionClick = typeof attributionClicks.$inferSelect;
+export type InsertAttributionClick = z.infer<typeof insertAttributionClickSchema>;
+export type AttributedOrder = typeof attributedOrders.$inferSelect;
+export type InsertAttributedOrder = z.infer<typeof insertAttributedOrderSchema>;
+export type AttributionClickRequest = z.infer<typeof attributionClickRequestSchema>;
+export type AttributionConversionRequest = z.infer<typeof attributionConversionRequestSchema>;
 export type LoginRequest = z.infer<typeof loginSchema>;
 export type SignupRequest = z.infer<typeof signupSchema>;
 export type MagicLinkRequest = z.infer<typeof magicLinkSchema>;
