@@ -8,6 +8,7 @@ import {
   engagementEvents,
   attributionClicks,
   attributedOrders,
+  outboundClicks,
   type User, 
   type InsertUser, 
   type Session, 
@@ -25,7 +26,9 @@ import {
   type AttributionClick,
   type InsertAttributionClick,
   type AttributedOrder,
-  type InsertAttributedOrder
+  type InsertAttributedOrder,
+  type OutboundClick,
+  type InsertOutboundClick
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and, gte, count, sql } from "drizzle-orm";
@@ -34,6 +37,7 @@ import { eq, desc, and, gte, count, sql } from "drizzle-orm";
 export interface IStorage {
   // User methods
   getUser(id: string): Promise<User | undefined>;
+  getUserById(id: string): Promise<User | undefined>;
   getUserByEmail(email: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
   updateUser(id: string, updates: Partial<InsertUser>): Promise<User>;
@@ -85,6 +89,10 @@ export interface IStorage {
     conversionRate: number;
   }>;
   cleanupExpiredClicks(): Promise<void>;
+
+  // Outbound click tracking methods
+  trackOutboundClick(click: InsertOutboundClick): Promise<OutboundClick>;
+  getWallOutboundClickCount(wallId: string, startDate?: Date, endDate?: Date): Promise<number>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -92,6 +100,10 @@ export class DatabaseStorage implements IStorage {
   async getUser(id: string): Promise<User | undefined> {
     const [user] = await db.select().from(users).where(eq(users.id, id));
     return user || undefined;
+  }
+
+  async getUserById(id: string): Promise<User | undefined> {
+    return this.getUser(id);
   }
 
   async getUserByEmail(email: string): Promise<User | undefined> {
@@ -448,7 +460,7 @@ export class DatabaseStorage implements IStorage {
       .where(and(
         eq(attributionClicks.wallId, wallId),
         gte(attributionClicks.clickedAt, startDate),
-        gte(endDate, attributionClicks.clickedAt)
+        sql`${attributionClicks.clickedAt} <= ${endDate}`
       ));
     const totalClicks = clicksResult?.count || 0;
 
@@ -462,7 +474,7 @@ export class DatabaseStorage implements IStorage {
       .where(and(
         eq(attributedOrders.wallId, wallId),
         gte(attributedOrders.purchasedAt, startDate),
-        gte(endDate, attributedOrders.purchasedAt)
+        sql`${attributedOrders.purchasedAt} <= ${endDate}`
       ));
 
     const totalConversions = conversionsResult?.count || 0;
@@ -481,6 +493,33 @@ export class DatabaseStorage implements IStorage {
     await db
       .delete(attributionClicks)
       .where(sql`${attributionClicks.expiresAt} < NOW()`);
+  }
+
+  // Outbound click tracking methods
+  async trackOutboundClick(click: InsertOutboundClick): Promise<OutboundClick> {
+    const [outboundClick] = await db
+      .insert(outboundClicks)
+      .values(click)
+      .returning();
+    return outboundClick;
+  }
+
+  async getWallOutboundClickCount(wallId: string, startDate?: Date, endDate?: Date): Promise<number> {
+    const conditions = [eq(outboundClicks.wallId, wallId)];
+    
+    if (startDate) {
+      conditions.push(gte(outboundClicks.createdAt, startDate));
+    }
+    if (endDate) {
+      conditions.push(sql`${outboundClicks.createdAt} <= ${endDate}`);
+    }
+
+    const [result] = await db
+      .select({ count: count() })
+      .from(outboundClicks)
+      .where(and(...conditions));
+    
+    return result?.count || 0;
   }
 }
 

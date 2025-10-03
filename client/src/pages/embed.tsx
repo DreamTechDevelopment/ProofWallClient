@@ -85,6 +85,25 @@ export default function EmbedPage() {
     localStorage.setItem(fireKey, "true");
   };
 
+  // Track outbound click when user clicks on post source link
+  const handlePostClick = async (postId: string, sourceUrl: string) => {
+    try {
+      // Track the click (fire and forget)
+      fetch(`/api/walls/slug/${slug}/outbound-click`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ postId }),
+      }).catch(console.error);
+      
+      // Open the source URL
+      window.open(sourceUrl, "_blank", "noopener,noreferrer");
+    } catch (error) {
+      console.error("Outbound click tracking error:", error);
+      // Still open the link even if tracking fails
+      window.open(sourceUrl, "_blank", "noopener,noreferrer");
+    }
+  };
+
   // Handle CTA click with attribution tracking
   const handleCtaClick = async () => {
     if (!wall?.ctaUrl) return;
@@ -257,7 +276,7 @@ export default function EmbedPage() {
                           variant="ghost"
                           size="sm"
                           className="h-8 w-8 p-0"
-                          onClick={() => window.open(post.sourceUrl || "", "_blank")}
+                          onClick={() => handlePostClick(post.id, post.sourceUrl || "")}
                           data-testid={`button-source-${post.id}`}
                         >
                           <ExternalLink className="w-4 h-4" />

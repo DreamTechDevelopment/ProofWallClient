@@ -356,6 +356,11 @@ export const insertAutoPullRuleSchema = createInsertSchema(autoPullRules).omit({
   updatedAt: true,
 });
 
+// Outbound click tracking schema
+export const outboundClickRequestSchema = z.object({
+  postId: z.string().min(1).optional(),
+});
+
 // Attribution API schemas
 export const attributionClickRequestSchema = z.object({
   wallSlug: z.string().min(1),
@@ -403,3 +408,4 @@ export type WallCustomization = typeof wallCustomization.$inferSelect;
 export type InsertWallCustomization = z.infer<typeof insertWallCustomizationSchema>;
 export type AutoPullRule = typeof autoPullRules.$inferSelect;
 export type InsertAutoPullRule = z.infer<typeof insertAutoPullRuleSchema>;
+export type OutboundClickRequest = z.infer<typeof outboundClickRequestSchema>;

@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { loginSchema, signupSchema, magicLinkSchema, attributionClickRequestSchema, attributionConversionRequestSchema, type User, type Session } from "@shared/schema";
+import { loginSchema, signupSchema, magicLinkSchema, outboundClickRequestSchema, attributionClickRequestSchema, attributionConversionRequestSchema, type User, type Session } from "@shared/schema";
 import { z } from "zod";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
@@ -463,6 +463,47 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
     } catch (error) {
       console.error("Track view error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  // Track outbound click (when user clicks on post source link)
+  app.post("/api/walls/slug/:slug/outbound-click", async (req, res) => {
+    try {
+      const wall = await storage.getWallBySlug(req.params.slug);
+      if (!wall || !wall.isPublished) {
+        return res.status(404).json({ message: "Wall not found" });
+      }
+
+      // Validate request body
+      const { postId } = outboundClickRequestSchema.parse(req.body);
+
+      // If postId is provided, verify it exists and belongs to this wall
+      if (postId) {
+        const wallPosts = await storage.getWallPosts(wall.id);
+        const postBelongsToWall = wallPosts.some(wp => wp.postId === postId);
+        
+        if (!postBelongsToWall) {
+          return res.status(400).json({ message: "Post not found on this wall" });
+        }
+      }
+
+      const ipAddress = getClientIp(req);
+      const userAgent = req.get('User-Agent') || null;
+
+      await storage.trackOutboundClick({
+        wallId: wall.id,
+        postId: postId || null,
+        ipAddress,
+        userAgent,
+      });
+      
+      res.json({ success: true });
+    } catch (error: any) {
+      if (error.name === 'ZodError') {
+        return res.status(400).json({ message: "Invalid request data", errors: error.errors });
+      }
+      console.error("Track outbound click error:", error);
       res.status(500).json({ message: "Internal server error" });
     }
   });
