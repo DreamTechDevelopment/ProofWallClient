@@ -62,42 +62,20 @@ const requireAdmin = (req: Request, res: Response, next: NextFunction) => {
   next();
 };
 
-// Audit logging middleware
-const auditLog = async (req: Request, res: Response, next: NextFunction) => {
-  const start = Date.now();
-  const originalSend = res.json;
+// Helper function to generate unique slug
+function generateSlug(base: string): string {
+  const random = Math.random().toString(36).substring(2, 8);
+  return `${base.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${random}`;
+}
 
-  let responseBody: any;
-  res.json = function (body: any) {
-    responseBody = body;
-    return originalSend.call(this, body);
-  };
-
-  res.on('finish', async () => {
-    try {
-      const duration = Date.now() - start;
-      await storage.createAuditLog({
-        userId: req.user?.id || null,
-        method: req.method,
-        endpoint: req.path,
-        statusCode: res.statusCode,
-        requestBody: req.method !== 'GET' ? req.body : null,
-        responseBody: responseBody,
-        duration,
-        ipAddress: req.ip,
-        userAgent: req.get('User-Agent'),
-      });
-    } catch (error) {
-      console.error('Failed to create audit log:', error);
-    }
-  });
-
-  next();
+// Plan limits
+const PLAN_LIMITS = {
+  free: { walls: 1, posts: 5 },
+  creator: { walls: Infinity, posts: 100 },
+  pro: { walls: Infinity, posts: Infinity },
 };
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  // Apply audit logging to all API routes
-  app.use('/api', auditLog);
 
   // Auth routes
   app.post("/api/auth/signup", async (req, res) => {
@@ -118,7 +96,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
         email,
         password: hashedPassword,
         name,
-        company,
+      });
+
+      // Auto-create default wall for new user
+      const defaultSlug = generateSlug(name || 'my-wall');
+      await storage.createWall({
+        userId: user.id,
+        slug: defaultSlug,
+        title: `${name}'s Wall`,
+        theme: 'light',
+        layout: 'grid',
+        isPublished: true,
       });
 
       // Create session
@@ -138,9 +126,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           id: user.id,
           email: user.email,
           name: user.name,
-          company: user.company,
-          walletAddress: user.walletAddress,
-          isAdmin: user.isAdmin,
+          plan: user.plan,
         },
       });
     } catch (error) {
@@ -286,109 +272,190 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Protected routes
-  app.get("/api/user/profile", authenticateToken, async (req, res) => {
-    const user = req.user!;
-    res.json({
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      company: user.company,
-      walletAddress: user.walletAddress,
-      isAdmin: user.isAdmin,
-      memberSince: user.createdAt,
-    });
+  // Wall API Routes
+  app.get("/api/walls", authenticateToken, async (req, res) => {
+    try {
+      const walls = await storage.getUserWalls(req.user!.id);
+      res.json({ walls });
+    } catch (error) {
+      console.error("Get walls error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
   });
 
-  app.patch("/api/user/profile", authenticateToken, async (req, res) => {
+  app.get("/api/walls/:slug", authenticateToken, async (req, res) => {
     try {
-      const { name, company } = req.body;
-      const updatedUser = await storage.updateUser(req.user!.id, { name, company });
+      const wall = await storage.getWallBySlug(req.params.slug);
+      if (!wall) {
+        return res.status(404).json({ message: "Wall not found" });
+      }
+      if (wall.userId !== req.user!.id) {
+        return res.status(403).json({ message: "Access denied" });
+      }
+      res.json({ wall });
+    } catch (error) {
+      console.error("Get wall error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  app.post("/api/walls", authenticateToken, async (req, res) => {
+    try {
+      const { title, theme, layout } = req.body;
       
-      res.json({
-        success: true,
-        user: {
-          id: updatedUser.id,
-          email: updatedUser.email,
-          name: updatedUser.name,
-          company: updatedUser.company,
-          walletAddress: updatedUser.walletAddress,
-          isAdmin: updatedUser.isAdmin,
-        },
+      // Check plan limits
+      const wallCount = await storage.getWallCount(req.user!.id);
+      const limit = PLAN_LIMITS[req.user!.plan as keyof typeof PLAN_LIMITS]?.walls || 1;
+      if (wallCount >= limit) {
+        return res.status(403).json({ 
+          message: "Wall limit reached", 
+          limit,
+          upgrade: true 
+        });
+      }
+
+      const slug = generateSlug(title);
+      const wall = await storage.createWall({
+        userId: req.user!.id,
+        slug,
+        title,
+        theme: theme || 'light',
+        layout: layout || 'grid',
+        isPublished: true,
       });
+
+      res.json({ success: true, wall });
     } catch (error) {
-      console.error("Profile update error:", error);
+      console.error("Create wall error:", error);
       res.status(500).json({ message: "Internal server error" });
     }
   });
 
-  app.patch("/api/user/wallet", authenticateToken, async (req, res) => {
+  app.patch("/api/walls/:id", authenticateToken, async (req, res) => {
     try {
-      const { walletAddress } = req.body;
-      const updatedUser = await storage.updateUser(req.user!.id, { walletAddress });
+      const wall = await storage.getWall(req.params.id);
+      if (!wall || wall.userId !== req.user!.id) {
+        return res.status(404).json({ message: "Wall not found" });
+      }
+
+      const updates = req.body;
+      const updatedWall = await storage.updateWall(req.params.id, updates);
+      res.json({ success: true, wall: updatedWall });
+    } catch (error) {
+      console.error("Update wall error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  app.delete("/api/walls/:id", authenticateToken, async (req, res) => {
+    try {
+      const wall = await storage.getWall(req.params.id);
+      if (!wall || wall.userId !== req.user!.id) {
+        return res.status(404).json({ message: "Wall not found" });
+      }
+
+      await storage.deleteWall(req.params.id);
+      res.json({ success: true, message: "Wall deleted" });
+    } catch (error) {
+      console.error("Delete wall error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  // Post API Routes
+  app.get("/api/posts", authenticateToken, async (req, res) => {
+    try {
+      const posts = await storage.getUserPosts(req.user!.id);
+      res.json({ posts });
+    } catch (error) {
+      console.error("Get posts error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  app.post("/api/posts", authenticateToken, async (req, res) => {
+    try {
+      const { imageUrl, content, author, source, sourceUrl, productTag, wallId } = req.body;
       
-      res.json({
-        success: true,
-        walletAddress: updatedUser.walletAddress,
+      // Check post limit for the wall
+      if (wallId) {
+        const postCount = await storage.getPostCount(wallId);
+        const limit = PLAN_LIMITS[req.user!.plan as keyof typeof PLAN_LIMITS]?.posts || 5;
+        if (postCount >= limit) {
+          return res.status(403).json({ 
+            message: "Post limit reached", 
+            limit,
+            upgrade: true 
+          });
+        }
+      }
+
+      const post = await storage.createPost({
+        userId: req.user!.id,
+        imageUrl,
+        content,
+        author,
+        source,
+        sourceUrl,
+        productTag,
+        isApproved: true,
       });
+
+      // Add to wall if specified
+      if (wallId) {
+        await storage.addPostToWall(wallId, post.id);
+      }
+
+      res.json({ success: true, post });
     } catch (error) {
-      console.error("Wallet update error:", error);
+      console.error("Create post error:", error);
       res.status(500).json({ message: "Internal server error" });
     }
   });
 
-  app.get("/api/user/sessions", authenticateToken, async (req, res) => {
+  app.patch("/api/posts/:id", authenticateToken, async (req, res) => {
     try {
-      const sessions = await storage.getUserSessions(req.user!.id);
-      res.json({ sessions });
+      const post = await storage.getPost(req.params.id);
+      if (!post || post.userId !== req.user!.id) {
+        return res.status(404).json({ message: "Post not found" });
+      }
+
+      const updates = req.body;
+      const updatedPost = await storage.updatePost(req.params.id, updates);
+      res.json({ success: true, post: updatedPost });
     } catch (error) {
-      console.error("Sessions fetch error:", error);
+      console.error("Update post error:", error);
       res.status(500).json({ message: "Internal server error" });
     }
   });
 
-  app.delete("/api/user/sessions/:sessionId", authenticateToken, async (req, res) => {
+  app.delete("/api/posts/:id", authenticateToken, async (req, res) => {
     try {
-      const { sessionId } = req.params;
-      await storage.deleteSession(sessionId);
-      res.json({ success: true, message: "Session revoked successfully" });
+      const post = await storage.getPost(req.params.id);
+      if (!post || post.userId !== req.user!.id) {
+        return res.status(404).json({ message: "Post not found" });
+      }
+
+      await storage.deletePost(req.params.id);
+      res.json({ success: true, message: "Post deleted" });
     } catch (error) {
-      console.error("Session revocation error:", error);
+      console.error("Delete post error:", error);
       res.status(500).json({ message: "Internal server error" });
     }
   });
 
-  // Dashboard data
-  app.get("/api/dashboard/stats", authenticateToken, async (req, res) => {
+  // Get posts for a specific wall
+  app.get("/api/walls/:wallId/posts", authenticateToken, async (req, res) => {
     try {
-      const stats = await storage.getDashboardStats(req.user!.id);
-      res.json(stats);
-    } catch (error) {
-      console.error("Dashboard stats error:", error);
-      res.status(500).json({ message: "Internal server error" });
-    }
-  });
+      const wall = await storage.getWall(req.params.wallId);
+      if (!wall || wall.userId !== req.user!.id) {
+        return res.status(404).json({ message: "Wall not found" });
+      }
 
-  app.get("/api/dashboard/activity", authenticateToken, async (req, res) => {
-    try {
-      const limit = parseInt(req.query.limit as string) || 10;
-      const activity = await storage.getRecentActivity(req.user!.id, limit);
-      res.json({ activity });
+      const wallPosts = await storage.getWallPosts(req.params.wallId);
+      res.json({ posts: wallPosts });
     } catch (error) {
-      console.error("Activity fetch error:", error);
-      res.status(500).json({ message: "Internal server error" });
-    }
-  });
-
-  // Admin routes
-  app.get("/api/admin/audit-logs", authenticateToken, requireAdmin, async (req, res) => {
-    try {
-      const page = parseInt(req.query.page as string) || 1;
-      const limit = parseInt(req.query.limit as string) || 50;
-      const logs = await storage.getAuditLogs(page, limit);
-      res.json({ logs });
-    } catch (error) {
-      console.error("Audit logs fetch error:", error);
+      console.error("Get wall posts error:", error);
       res.status(500).json({ message: "Internal server error" });
     }
   });
