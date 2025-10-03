@@ -9,6 +9,7 @@ import {
   attributionClicks,
   attributedOrders,
   outboundClicks,
+  pendingPosts,
   type User, 
   type InsertUser, 
   type Session, 
@@ -28,7 +29,9 @@ import {
   type AttributedOrder,
   type InsertAttributedOrder,
   type OutboundClick,
-  type InsertOutboundClick
+  type InsertOutboundClick,
+  type PendingPost,
+  type InsertPendingPost
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and, gte, count, sql } from "drizzle-orm";
@@ -93,6 +96,16 @@ export interface IStorage {
   // Outbound click tracking methods
   trackOutboundClick(click: InsertOutboundClick): Promise<OutboundClick>;
   getWallOutboundClickCount(wallId: string, startDate?: Date, endDate?: Date): Promise<number>;
+
+  // Pending posts / moderation queue methods
+  createPendingPost(post: InsertPendingPost): Promise<PendingPost>;
+  getUserPendingPosts(userId: string, status?: string): Promise<PendingPost[]>;
+  getPendingPost(id: string): Promise<PendingPost | undefined>;
+  updatePendingPostStatus(id: string, status: string): Promise<PendingPost>;
+  approvePendingPost(id: string): Promise<{ success: boolean; post?: Post }>;
+  rejectPendingPost(id: string): Promise<{ success: boolean }>;
+  bulkApprovePendingPosts(ids: string[]): Promise<number>;
+  bulkRejectPendingPosts(ids: string[]): Promise<number>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -520,6 +533,97 @@ export class DatabaseStorage implements IStorage {
       .where(and(...conditions));
     
     return result?.count || 0;
+  }
+
+  // Pending posts / moderation queue methods
+  async createPendingPost(post: InsertPendingPost): Promise<PendingPost> {
+    const [pendingPost] = await db
+      .insert(pendingPosts)
+      .values(post)
+      .returning();
+    return pendingPost;
+  }
+
+  async getUserPendingPosts(userId: string, status?: string): Promise<PendingPost[]> {
+    const conditions = [eq(pendingPosts.userId, userId)];
+    if (status) {
+      conditions.push(eq(pendingPosts.status, status));
+    }
+
+    return await db
+      .select()
+      .from(pendingPosts)
+      .where(and(...conditions))
+      .orderBy(desc(pendingPosts.createdAt));
+  }
+
+  async getPendingPost(id: string): Promise<PendingPost | undefined> {
+    const [pendingPost] = await db
+      .select()
+      .from(pendingPosts)
+      .where(eq(pendingPosts.id, id));
+    return pendingPost || undefined;
+  }
+
+  async updatePendingPostStatus(id: string, status: string): Promise<PendingPost> {
+    const [updated] = await db
+      .update(pendingPosts)
+      .set({ status, reviewedAt: new Date() })
+      .where(eq(pendingPosts.id, id))
+      .returning();
+    return updated;
+  }
+
+  async approvePendingPost(id: string): Promise<{ success: boolean; post?: Post }> {
+    const pendingPost = await this.getPendingPost(id);
+    if (!pendingPost) {
+      return { success: false };
+    }
+
+    // Create approved post
+    const post = await this.createPost({
+      userId: pendingPost.userId,
+      imageUrl: pendingPost.imageUrl || undefined,
+      content: pendingPost.content || "",
+      author: pendingPost.author || "Unknown",
+      source: pendingPost.source,
+      sourceUrl: pendingPost.sourceUrl || undefined,
+      productTag: pendingPost.productTag || undefined,
+      isApproved: true,
+    });
+
+    // Update pending post status
+    await this.updatePendingPostStatus(id, "approved");
+
+    return { success: true, post };
+  }
+
+  async rejectPendingPost(id: string): Promise<{ success: boolean }> {
+    const pendingPost = await this.getPendingPost(id);
+    if (!pendingPost) {
+      return { success: false };
+    }
+
+    await this.updatePendingPostStatus(id, "rejected");
+    return { success: true };
+  }
+
+  async bulkApprovePendingPosts(ids: string[]): Promise<number> {
+    let approvedCount = 0;
+    for (const id of ids) {
+      const result = await this.approvePendingPost(id);
+      if (result.success) approvedCount++;
+    }
+    return approvedCount;
+  }
+
+  async bulkRejectPendingPosts(ids: string[]): Promise<number> {
+    let rejectedCount = 0;
+    for (const id of ids) {
+      const result = await this.rejectPendingPost(id);
+      if (result.success) rejectedCount++;
+    }
+    return rejectedCount;
   }
 }
 

@@ -757,6 +757,98 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Pending Posts / Moderation Queue API
+  app.get("/api/pending-posts", authenticateToken, async (req, res) => {
+    try {
+      const status = req.query.status as string | undefined;
+      const pendingPosts = await storage.getUserPendingPosts(req.user!.id, status);
+      res.json({ pendingPosts });
+    } catch (error) {
+      console.error("Get pending posts error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  app.post("/api/pending-posts/:id/approve", authenticateToken, async (req, res) => {
+    try {
+      const pendingPost = await storage.getPendingPost(req.params.id);
+      if (!pendingPost || pendingPost.userId !== req.user!.id) {
+        return res.status(404).json({ message: "Pending post not found" });
+      }
+
+      const result = await storage.approvePendingPost(req.params.id);
+      if (!result.success) {
+        return res.status(400).json({ message: "Failed to approve post" });
+      }
+
+      res.json({ success: true, post: result.post });
+    } catch (error) {
+      console.error("Approve pending post error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  app.post("/api/pending-posts/:id/reject", authenticateToken, async (req, res) => {
+    try {
+      const pendingPost = await storage.getPendingPost(req.params.id);
+      if (!pendingPost || pendingPost.userId !== req.user!.id) {
+        return res.status(404).json({ message: "Pending post not found" });
+      }
+
+      const result = await storage.rejectPendingPost(req.params.id);
+      res.json({ success: result.success });
+    } catch (error) {
+      console.error("Reject pending post error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  app.post("/api/pending-posts/bulk-approve", authenticateToken, async (req, res) => {
+    try {
+      const { ids } = req.body;
+      if (!Array.isArray(ids)) {
+        return res.status(400).json({ message: "Invalid request - ids must be an array" });
+      }
+
+      // Verify all posts belong to the user
+      for (const id of ids) {
+        const pendingPost = await storage.getPendingPost(id);
+        if (!pendingPost || pendingPost.userId !== req.user!.id) {
+          return res.status(403).json({ message: "Access denied" });
+        }
+      }
+
+      const approvedCount = await storage.bulkApprovePendingPosts(ids);
+      res.json({ success: true, approvedCount });
+    } catch (error) {
+      console.error("Bulk approve error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
+  app.post("/api/pending-posts/bulk-reject", authenticateToken, async (req, res) => {
+    try {
+      const { ids } = req.body;
+      if (!Array.isArray(ids)) {
+        return res.status(400).json({ message: "Invalid request - ids must be an array" });
+      }
+
+      // Verify all posts belong to the user
+      for (const id of ids) {
+        const pendingPost = await storage.getPendingPost(id);
+        if (!pendingPost || pendingPost.userId !== req.user!.id) {
+          return res.status(403).json({ message: "Access denied" });
+        }
+      }
+
+      const rejectedCount = await storage.bulkRejectPendingPosts(ids);
+      res.json({ success: true, rejectedCount });
+    } catch (error) {
+      console.error("Bulk reject error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }

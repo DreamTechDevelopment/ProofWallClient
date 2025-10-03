@@ -8,6 +8,7 @@ import NotFound from "@/pages/not-found";
 import LandingPage from "@/pages/landing";
 import LoginPage from "@/pages/login";
 import DashboardPage from "@/pages/dashboard";
+import ModerationPage from "@/pages/moderation";
 import EmbedPage from "@/pages/embed";
 
 function Router() {
@@ -16,6 +17,7 @@ function Router() {
       <Route path="/" component={LandingPage} />
       <Route path="/login" component={LoginPage} />
       <Route path="/dashboard" component={DashboardPage} />
+      <Route path="/moderation" component={ModerationPage} />
       <Route path="/embed/:slug" component={EmbedPage} />
       {/* Fallback to 404 */}
       <Route component={NotFound} />
