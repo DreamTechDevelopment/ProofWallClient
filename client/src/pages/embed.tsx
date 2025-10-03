@@ -84,6 +84,41 @@ export default function EmbedPage() {
     localStorage.setItem(fireKey, "true");
   };
 
+  // Handle CTA click with attribution tracking
+  const handleCtaClick = async () => {
+    if (!wall?.ctaUrl) return;
+    
+    try {
+      // Track attribution click
+      const res = await apiRequest("POST", "/api/attribution/click", {
+        wallSlug: slug,
+      });
+      const data = await res.json();
+      
+      // Store session token
+      if (data.success && data.sessionToken) {
+        localStorage.setItem("proofwall_session", JSON.stringify({
+          token: data.sessionToken,
+          wallSlug: slug,
+          expiresAt: data.expiresAt
+        }));
+      }
+      
+      // Build URL with optional UTM parameters
+      const url = new URL(wall.ctaUrl);
+      url.searchParams.set("utm_source", "proofwall");
+      url.searchParams.set("utm_medium", "social-proof");
+      url.searchParams.set("utm_campaign", slug);
+      
+      // Redirect to merchant site (with security features)
+      window.open(url.toString(), "_blank", "noopener,noreferrer");
+    } catch (error) {
+      console.error("Attribution tracking error:", error);
+      // Still redirect even if tracking fails
+      window.open(wall.ctaUrl, "_blank", "noopener,noreferrer");
+    }
+  };
+
   if (isLoading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 flex items-center justify-center">
@@ -120,7 +155,19 @@ export default function EmbedPage() {
           <h1 className={`text-4xl font-bold mb-2 ${isDark ? "text-white" : "text-slate-900"}`}>
             {wall.title}
           </h1>
-          <div className="flex items-center justify-center gap-4 mt-4">
+          <div className="flex items-center justify-center gap-4 mt-4 flex-wrap">
+            {wall.ctaUrl && (
+              <Button
+                onClick={handleCtaClick}
+                className="gap-2 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700"
+                size="lg"
+                data-testid="button-cta"
+              >
+                <ExternalLink className="w-4 h-4" />
+                {wall.ctaText || "Shop Now"}
+              </Button>
+            )}
+            
             <Button
               onClick={handleAddFire}
               disabled={addFireMutation.isPending}

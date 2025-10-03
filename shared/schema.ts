@@ -47,6 +47,8 @@ export const walls = pgTable("walls", {
   heatCount: integer("heat_count").default(0).notNull(), // Fire count
   viewCount: integer("view_count").default(0).notNull(), // View count
   showStatsOnEmbed: boolean("show_stats_on_embed").default(false).notNull(), // Pro: show stats publicly
+  ctaUrl: text("cta_url"), // Optional CTA link for attribution tracking
+  ctaText: text("cta_text").default("Shop Now"), // CTA button text
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 }, (table) => {
