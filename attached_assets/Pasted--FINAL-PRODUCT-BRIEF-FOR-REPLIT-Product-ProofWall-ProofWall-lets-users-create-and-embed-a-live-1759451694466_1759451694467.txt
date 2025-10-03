@@ -1,0 +1,103 @@
+🧱 FINAL PRODUCT BRIEF FOR REPLIT
+🧪 Product: ProofWall
+ProofWall lets users create and embed a live wall of real customer or community activity — social media posts, shoutouts, reviews, or wallet connects — on their website in minutes.
+The embed already works via API.
+Now we are building the self-serve platform.
+✅ CORE FEATURES FOR MVP
+1. Auth + Onboarding
+Email signup (magic link preferred)
+Optional password fallback
+On sign-up:
+User is provisioned a default wall (slug auto-generated)
+Guided walkthrough on how to customize & embed
+2. Dashboard Features
+For each user:
+View and manage all your ProofWalls (Free users = 1 wall)
+Each wall includes:
+Name + optional title/subtitle
+Add/edit/delete entries (message, username, image URL, platform)
+Preview wall live
+Choose layout:
+🧱 Masonry grid
+📜 Auto-scroll feed (like a Twitter timeline)
+🎛️ Floating sidebar widget
+Copy embed code (JS or iframe)
+“Add to Shopify” and “Add to Webflow” 1-click guides
+Basic analytics (views, clicks) — optional for paid tier
+3. Embed Generator
+Generate:
+<script src="https://proofwall.com/embed.js?id=xyz123"></script>
+or
+<iframe src="https://proofwall.com/embed/xyz123" width="100%" height="400px"></iframe>
+4. Monetization — Stripe Billing
+💰 Pricing Tiers:
+Plan	Price	Features
+Free	$0/mo	1 wall, up to 5 posts, basic embed, default branding
+Creator	$9/mo	Unlimited walls, up to 100 posts, layout options, no ProofWall branding
+Pro	$29/mo	Everything in Creator + analytics, custom domain, social auto-fetch
+Enterprise	Contact Us	Team access, API rate limits raised, SLA, onboarding support
+Billing via Stripe Checkout (subscription)
+Show upgrade modal when user hits limits (posts, walls)
+Add card/billing UI to dashboard sidebar
+5. Landing Page (Marketing Site)
+Hero:
+“Add a ProofWall to your site in 2 minutes”
+CTA: Create Your Wall + See Demo
+Live Demo:
+Interactive preview with dummy data
+How It Works:
+Sign up
+Create your wall
+Add posts or connect socials
+Embed on your site
+Use Cases:
+Shopify brands
+Webflow portfolios
+NFT projects / Web3 dapps
+Coaches, influencers, SaaS waitlists
+Pricing Table
+(Show Free / Creator / Pro tiers)
+Footer:
+About • Contact • Terms • Privacy • Login
+🎨 VISUAL STYLING / UX SPECS
+Default theme: Dark mode (makes user avatars and posts pop)
+Accent color: electric blue or gradient green/purple
+Optional light mode toggle
+Font: Modern rounded sans-serif (like Inter or DM Sans)
+Post Card Layout:
+Square or 4:5 ratio (like IG)
+Includes:
+Image thumbnail
+Text caption
+Username @handle
+Platform (TikTok, X, Instagram, etc.)
+Optional emoji reaction overlay
+📈 VIRAL & REVENUE FEATURES
+These are MUST HAVES to help ProofWall grow fast:
+✅ Viral Growth Loop
+Add “Powered by ProofWall” link at bottom of every embed (Free & Creator tiers)
+Clicking it opens modal: “Want your own ProofWall? Try it free.”
+✅ Social Auto-Pull (Pro Tier)
+Optional field: “Pull in posts from this handle or hashtag”
+(You can simulate this with dummy data + future webhook system)
+✅ Proof Badge
+Optional badge to place next to product: “✅ Verified on ProofWall”
+Click = opens popup wall
+✅ Share This Wall
+Give user a direct URL to their ProofWall page (hosted by you)
+Include social share buttons (Twitter/X, Telegram, Lens)
+⚙️ TECH INTEGRATION (Replit use)
+Framework: Next.js (App Router)
+Styling: TailwindCSS or ShadCN UI
+Backend: Integrate with existing /api/posts/add, /api/embed/[slug]
+Auth: Magic link + JWT sessions
+Billing: Stripe subscriptions
+DB: Use Supabase or Prisma (Postgres)
+🔐 Suggested Limits (for Stripe gating)
+Feature	Free	Creator	Pro
+Max Walls	1	∞	∞
+Max Posts per Wall	5	100	∞
+Layout Options	1	All	All
+Remove Branding	❌	✅	✅
+Custom Domain	❌	❌	✅
+Analytics	❌	❌	✅

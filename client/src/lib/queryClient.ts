@@ -28,7 +28,9 @@ export async function apiRequest(
     credentials: "include",
   });
 
-  // Handle token expiration (only for protected routes, not auth endpoints)
+  // Handle authentication expiration (401)
+  // Only for protected routes, not auth endpoints
+  // 403 is reserved for authorization failures (e.g., non-admin accessing admin routes)
   if (res.status === 401 && !url.includes("/api/auth/")) {
     localStorage.removeItem("proofwall_token");
     localStorage.removeItem("proofwall_user");
@@ -52,6 +54,8 @@ export const getQueryFn: <T>(options: {
       credentials: "include",
     });
 
+    // Handle authentication expiration (401)
+    // 403 is reserved for authorization failures (e.g., non-admin accessing admin routes)
     if (res.status === 401) {
       // Clear expired auth for protected routes
       if (!url.includes("/api/auth/")) {

@@ -44,8 +44,13 @@ const authenticateToken = async (req: Request, res: Response, next: NextFunction
     req.user = user;
     req.session = session;
     next();
-  } catch (error) {
-    return res.status(403).json({ message: 'Invalid token' });
+  } catch (error: any) {
+    // JWT expired - return 401 for consistent handling
+    if (error.name === 'TokenExpiredError') {
+      return res.status(401).json({ message: 'Token expired' });
+    }
+    // Invalid signature or other JWT errors
+    return res.status(401).json({ message: 'Invalid token' });
   }
 };
 
