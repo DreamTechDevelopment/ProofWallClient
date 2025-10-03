@@ -1,16 +1,17 @@
 import { sql, relations } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, jsonb, integer, boolean } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, jsonb, integer, boolean, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+// Users table with subscription fields
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   email: text("email").notNull().unique(),
   password: text("password"),
   name: text("name"),
-  company: text("company"),
-  walletAddress: text("wallet_address"),
-  isAdmin: boolean("is_admin").default(false),
+  plan: text("plan").default("free").notNull(), // free, creator, pro
+  stripeCustomerId: text("stripe_customer_id"),
+  currentPeriodEnd: timestamp("current_period_end"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -34,34 +35,61 @@ export const magicLinks = pgTable("magic_links", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-export const auditLogs = pgTable("audit_logs", {
+// Walls table
+export const walls = pgTable("walls", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").references(() => users.id),
-  method: text("method").notNull(),
-  endpoint: text("endpoint").notNull(),
-  statusCode: integer("status_code").notNull(),
-  requestBody: jsonb("request_body"),
-  responseBody: jsonb("response_body"),
-  duration: integer("duration"),
-  ipAddress: text("ip_address"),
-  userAgent: text("user_agent"),
+  userId: varchar("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  slug: text("slug").notNull().unique(),
+  title: text("title").notNull(),
+  theme: text("theme").default("light").notNull(), // light, dark, custom
+  layout: text("layout").default("grid").notNull(), // grid, masonry, list
+  isPublished: boolean("is_published").default(true).notNull(),
   createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (table) => {
+  return {
+    userIdIdx: index("idx_walls_user_id").on(table.userId),
+    slugIdx: index("idx_walls_slug").on(table.slug),
+  };
 });
 
-export const apiStats = pgTable("api_stats", {
+// Posts table
+export const posts = pgTable("posts", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  date: text("date").notNull(),
-  totalCalls: integer("total_calls").default(0),
-  successfulCalls: integer("successful_calls").default(0),
-  errorCalls: integer("error_calls").default(0),
-  uniqueUsers: integer("unique_users").default(0),
-  dataUsage: integer("data_usage").default(0),
+  userId: varchar("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  imageUrl: text("image_url"),
+  content: text("content").notNull(),
+  author: text("author").notNull(),
+  source: text("source").notNull(), // twitter, instagram, review, wallet, etc
+  sourceUrl: text("source_url"),
+  productTag: text("product_tag"),
+  isApproved: boolean("is_approved").default(true).notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (table) => {
+  return {
+    userIdIdx: index("idx_posts_user_id").on(table.userId),
+  };
+});
+
+// Wall-Post relationship table
+export const wallPosts = pgTable("wall_posts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  wallId: varchar("wall_id").references(() => walls.id, { onDelete: "cascade" }).notNull(),
+  postId: varchar("post_id").references(() => posts.id, { onDelete: "cascade" }).notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => {
+  return {
+    wallIdIdx: index("idx_wall_posts_wall_id").on(table.wallId),
+    postIdIdx: index("idx_wall_posts_post_id").on(table.postId),
+    uniqueWallPost: uniqueIndex("unique_wall_post").on(table.wallId, table.postId),
+  };
 });
 
 // Relations
 export const usersRelations = relations(users, ({ many }) => ({
   sessions: many(sessions),
-  auditLogs: many(auditLogs),
+  walls: many(walls),
 }));
 
 export const sessionsRelations = relations(sessions, ({ one }) => ({
@@ -71,14 +99,34 @@ export const sessionsRelations = relations(sessions, ({ one }) => ({
   }),
 }));
 
-export const auditLogsRelations = relations(auditLogs, ({ one }) => ({
+export const wallsRelations = relations(walls, ({ one, many }) => ({
   user: one(users, {
-    fields: [auditLogs.userId],
+    fields: [walls.userId],
     references: [users.id],
+  }),
+  wallPosts: many(wallPosts),
+}));
+
+export const postsRelations = relations(posts, ({ one, many }) => ({
+  user: one(users, {
+    fields: [posts.userId],
+    references: [users.id],
+  }),
+  wallPosts: many(wallPosts),
+}));
+
+export const wallPostsRelations = relations(wallPosts, ({ one }) => ({
+  wall: one(walls, {
+    fields: [wallPosts.wallId],
+    references: [walls.id],
+  }),
+  post: one(posts, {
+    fields: [wallPosts.postId],
+    references: [posts.id],
   }),
 }));
 
-// Zod schemas
+// Zod schemas for validation
 export const insertUserSchema = createInsertSchema(users).omit({
   id: true,
   createdAt: true,
@@ -94,7 +142,6 @@ export const signupSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
   name: z.string().min(1),
-  company: z.string().optional(),
 });
 
 export const magicLinkSchema = z.object({
@@ -111,7 +158,19 @@ export const insertMagicLinkSchema = createInsertSchema(magicLinks).omit({
   createdAt: true,
 });
 
-export const insertAuditLogSchema = createInsertSchema(auditLogs).omit({
+export const insertWallSchema = createInsertSchema(walls).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const insertPostSchema = createInsertSchema(posts).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const insertWallPostSchema = createInsertSchema(wallPosts).omit({
   id: true,
   createdAt: true,
 });
@@ -123,9 +182,12 @@ export type Session = typeof sessions.$inferSelect;
 export type InsertSession = z.infer<typeof insertSessionSchema>;
 export type MagicLink = typeof magicLinks.$inferSelect;
 export type InsertMagicLink = z.infer<typeof insertMagicLinkSchema>;
-export type AuditLog = typeof auditLogs.$inferSelect;
-export type InsertAuditLog = z.infer<typeof insertAuditLogSchema>;
-export type ApiStats = typeof apiStats.$inferSelect;
+export type Wall = typeof walls.$inferSelect;
+export type InsertWall = z.infer<typeof insertWallSchema>;
+export type Post = typeof posts.$inferSelect;
+export type InsertPost = z.infer<typeof insertPostSchema>;
+export type WallPost = typeof wallPosts.$inferSelect;
+export type InsertWallPost = z.infer<typeof insertWallPostSchema>;
 export type LoginRequest = z.infer<typeof loginSchema>;
 export type SignupRequest = z.infer<typeof signupSchema>;
 export type MagicLinkRequest = z.infer<typeof magicLinkSchema>;

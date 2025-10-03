@@ -2,21 +2,26 @@ import {
   users, 
   sessions, 
   magicLinks, 
-  auditLogs, 
-  apiStats,
+  walls,
+  posts,
+  wallPosts,
   type User, 
   type InsertUser, 
   type Session, 
   type InsertSession,
   type MagicLink,
   type InsertMagicLink,
-  type AuditLog,
-  type InsertAuditLog 
+  type Wall,
+  type InsertWall,
+  type Post,
+  type InsertPost,
+  type WallPost,
+  type InsertWallPost
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, desc, and, gte, count, sum, avg } from "drizzle-orm";
+import { eq, desc, and, gte, count } from "drizzle-orm";
 
-// Updated interface to match new schema requirements
+// ProofWall storage interface
 export interface IStorage {
   // User methods
   getUser(id: string): Promise<User | undefined>;
@@ -35,21 +40,31 @@ export interface IStorage {
   createMagicLink(magicLink: InsertMagicLink): Promise<MagicLink>;
   useMagicLink(id: string): Promise<void>;
 
-  // Audit log methods
-  createAuditLog(auditLog: InsertAuditLog): Promise<AuditLog>;
-  getAuditLogs(page: number, limit: number): Promise<AuditLog[]>;
-  getRecentActivity(userId: string, limit: number): Promise<AuditLog[]>;
+  // Wall methods
+  getWall(id: string): Promise<Wall | undefined>;
+  getWallBySlug(slug: string): Promise<Wall | undefined>;
+  getUserWalls(userId: string): Promise<Wall[]>;
+  createWall(wall: InsertWall): Promise<Wall>;
+  updateWall(id: string, updates: Partial<InsertWall>): Promise<Wall>;
+  deleteWall(id: string): Promise<void>;
+  getWallCount(userId: string): Promise<number>;
 
-  // Dashboard stats
-  getDashboardStats(userId: string): Promise<{
-    apiCalls: number;
-    activeSessions: number;
-    successRate: string;
-    dataUsage: string;
-  }>;
+  // Post methods
+  getPost(id: string): Promise<Post | undefined>;
+  getUserPosts(userId: string): Promise<Post[]>;
+  createPost(post: InsertPost): Promise<Post>;
+  updatePost(id: string, updates: Partial<InsertPost>): Promise<Post>;
+  deletePost(id: string): Promise<void>;
+
+  // Wall-Post relationship methods
+  addPostToWall(wallId: string, postId: string): Promise<WallPost>;
+  removePostFromWall(wallId: string, postId: string): Promise<void>;
+  getWallPosts(wallId: string): Promise<(WallPost & { post: Post })[]>;
+  getPostCount(wallId: string): Promise<number>;
 }
 
 export class DatabaseStorage implements IStorage {
+  // User methods
   async getUser(id: string): Promise<User | undefined> {
     const [user] = await db.select().from(users).where(eq(users.id, id));
     return user || undefined;
@@ -77,6 +92,7 @@ export class DatabaseStorage implements IStorage {
     return user;
   }
 
+  // Session methods
   async getSessionByToken(token: string): Promise<Session | undefined> {
     const [session] = await db
       .select()
@@ -103,16 +119,14 @@ export class DatabaseStorage implements IStorage {
       ))
       .orderBy(desc(sessions.createdAt));
     
-    return userSessions.map(session => ({
-      ...session,
-      isCurrent: false // This would need to be determined by comparing with current session
-    })) as Session[];
+    return userSessions;
   }
 
   async deleteSession(sessionId: string): Promise<void> {
     await db.delete(sessions).where(eq(sessions.id, sessionId));
   }
 
+  // Magic link methods
   async getMagicLinkByToken(token: string): Promise<MagicLink | undefined> {
     const [magicLink] = await db
       .select()
@@ -136,101 +150,132 @@ export class DatabaseStorage implements IStorage {
       .where(eq(magicLinks.id, id));
   }
 
-  async createAuditLog(insertAuditLog: InsertAuditLog): Promise<AuditLog> {
-    const [auditLog] = await db
-      .insert(auditLogs)
-      .values(insertAuditLog)
-      .returning();
-    return auditLog;
+  // Wall methods
+  async getWall(id: string): Promise<Wall | undefined> {
+    const [wall] = await db.select().from(walls).where(eq(walls.id, id));
+    return wall || undefined;
   }
 
-  async getAuditLogs(page: number, limit: number): Promise<AuditLog[]> {
-    const offset = (page - 1) * limit;
-    
-    const logs = await db
-      .select({
-        id: auditLogs.id,
-        userId: auditLogs.userId,
-        method: auditLogs.method,
-        endpoint: auditLogs.endpoint,
-        statusCode: auditLogs.statusCode,
-        requestBody: auditLogs.requestBody,
-        responseBody: auditLogs.responseBody,
-        duration: auditLogs.duration,
-        ipAddress: auditLogs.ipAddress,
-        userAgent: auditLogs.userAgent,
-        createdAt: auditLogs.createdAt,
-        user: {
-          email: users.email
-        }
-      })
-      .from(auditLogs)
-      .leftJoin(users, eq(auditLogs.userId, users.id))
-      .orderBy(desc(auditLogs.createdAt))
-      .limit(limit)
-      .offset(offset);
-
-    return logs as AuditLog[];
+  async getWallBySlug(slug: string): Promise<Wall | undefined> {
+    const [wall] = await db.select().from(walls).where(eq(walls.slug, slug));
+    return wall || undefined;
   }
 
-  async getRecentActivity(userId: string, limit: number): Promise<AuditLog[]> {
-    const logs = await db
+  async getUserWalls(userId: string): Promise<Wall[]> {
+    const userWalls = await db
       .select()
-      .from(auditLogs)
-      .where(eq(auditLogs.userId, userId))
-      .orderBy(desc(auditLogs.createdAt))
-      .limit(limit);
-
-    return logs;
+      .from(walls)
+      .where(eq(walls.userId, userId))
+      .orderBy(desc(walls.createdAt));
+    return userWalls;
   }
 
-  async getDashboardStats(userId: string): Promise<{
-    apiCalls: number;
-    activeSessions: number;
-    successRate: string;
-    dataUsage: string;
-  }> {
-    // Get total API calls for user in last 30 days
-    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  async createWall(insertWall: InsertWall): Promise<Wall> {
+    const [wall] = await db
+      .insert(walls)
+      .values(insertWall)
+      .returning();
+    return wall;
+  }
+
+  async updateWall(id: string, updates: Partial<InsertWall>): Promise<Wall> {
+    const [wall] = await db
+      .update(walls)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(walls.id, id))
+      .returning();
+    return wall;
+  }
+
+  async deleteWall(id: string): Promise<void> {
+    await db.delete(walls).where(eq(walls.id, id));
+  }
+
+  async getWallCount(userId: string): Promise<number> {
+    const [result] = await db
+      .select({ count: count() })
+      .from(walls)
+      .where(eq(walls.userId, userId));
+    return result?.count || 0;
+  }
+
+  // Post methods
+  async getPost(id: string): Promise<Post | undefined> {
+    const [post] = await db.select().from(posts).where(eq(posts.id, id));
+    return post || undefined;
+  }
+
+  async getUserPosts(userId: string): Promise<Post[]> {
+    const userPosts = await db
+      .select()
+      .from(posts)
+      .where(eq(posts.userId, userId))
+      .orderBy(desc(posts.createdAt));
+    return userPosts;
+  }
+
+  async createPost(insertPost: InsertPost): Promise<Post> {
+    const [post] = await db
+      .insert(posts)
+      .values(insertPost)
+      .returning();
+    return post;
+  }
+
+  async updatePost(id: string, updates: Partial<InsertPost>): Promise<Post> {
+    const [post] = await db
+      .update(posts)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(posts.id, id))
+      .returning();
+    return post;
+  }
+
+  async deletePost(id: string): Promise<void> {
+    await db.delete(posts).where(eq(posts.id, id));
+  }
+
+  // Wall-Post relationship methods
+  async addPostToWall(wallId: string, postId: string): Promise<WallPost> {
+    const [wallPost] = await db
+      .insert(wallPosts)
+      .values({ wallId, postId })
+      .returning();
+    return wallPost;
+  }
+
+  async removePostFromWall(wallId: string, postId: string): Promise<void> {
+    await db
+      .delete(wallPosts)
+      .where(and(
+        eq(wallPosts.wallId, wallId),
+        eq(wallPosts.postId, postId)
+      ));
+  }
+
+  async getWallPosts(wallId: string): Promise<(WallPost & { post: Post })[]> {
+    const result = await db
+      .select({
+        id: wallPosts.id,
+        wallId: wallPosts.wallId,
+        postId: wallPosts.postId,
+        createdAt: wallPosts.createdAt,
+        post: posts,
+      })
+      .from(wallPosts)
+      .innerJoin(posts, eq(wallPosts.postId, posts.id))
+      .where(eq(wallPosts.wallId, wallId))
+      .orderBy(desc(wallPosts.createdAt));
     
-    const [apiCallsResult] = await db
+    return result;
+  }
+
+  async getPostCount(wallId: string): Promise<number> {
+    const [result] = await db
       .select({ count: count() })
-      .from(auditLogs)
-      .where(and(
-        eq(auditLogs.userId, userId),
-        gte(auditLogs.createdAt, thirtyDaysAgo)
-      ));
-
-    // Get active sessions count
-    const [activeSessionsResult] = await db
-      .select({ count: count() })
-      .from(sessions)
-      .where(and(
-        eq(sessions.userId, userId),
-        gte(sessions.expiresAt, new Date())
-      ));
-
-    // Calculate success rate (2xx status codes)
-    const [successfulCallsResult] = await db
-      .select({ count: count() })
-      .from(auditLogs)
-      .where(and(
-        eq(auditLogs.userId, userId),
-        gte(auditLogs.createdAt, thirtyDaysAgo),
-        gte(auditLogs.statusCode, 200),
-        gte(auditLogs.statusCode, 300)
-      ));
-
-    const totalCalls = apiCallsResult.count || 0;
-    const successfulCalls = successfulCallsResult.count || 0;
-    const successRate = totalCalls > 0 ? ((successfulCalls / totalCalls) * 100).toFixed(1) : "0.0";
-
-    return {
-      apiCalls: totalCalls,
-      activeSessions: activeSessionsResult.count || 0,
-      successRate: `${successRate}%`,
-      dataUsage: "0 GB", // This would need to be calculated based on actual usage tracking
-    };
+      .from(wallPosts)
+      .where(eq(wallPosts.wallId, wallId));
+    return result?.count || 0;
   }
 }
 
