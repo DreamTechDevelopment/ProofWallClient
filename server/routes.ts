@@ -584,34 +584,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const metrics = await storage.getWallMetrics(wallId, startDate, endDate);
 
       // Apply plan-based gating
-      const userPlan = req.user!.plan;
+      const userPlan = req.user!.plan || "free";
       
       if (userPlan === "free") {
-        return res.json({
-          plan: "free",
-          upgrade: true,
-          message: "Upgrade to see conversion metrics"
+        return res.status(403).json({
+          message: "Upgrade to Creator or Pro to access attribution metrics"
         });
       }
 
       if (userPlan === "creator") {
+        // Creator: Only clicks
         return res.json({
-          plan: "creator",
-          totalClicks: metrics.totalClicks,
-          upgrade: true,
-          message: "Upgrade to Pro to see revenue and conversions"
+          clicks: metrics.totalClicks
         });
       }
 
       // Pro plan - full metrics
       res.json({
-        plan: "pro",
-        totalClicks: metrics.totalClicks,
-        totalConversions: metrics.totalConversions,
-        totalRevenueCents: metrics.totalRevenueCents,
-        totalRevenue: (metrics.totalRevenueCents / 100).toFixed(2),
-        conversionRate: metrics.conversionRate.toFixed(2),
-        dateRange: { days, startDate, endDate }
+        clicks: metrics.totalClicks,
+        conversions: metrics.totalConversions,
+        revenueCents: metrics.totalRevenueCents
       });
     } catch (error) {
       console.error("Get wall metrics error:", error);
